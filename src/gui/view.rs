@@ -303,9 +303,57 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
     app.page_rows = h.saturating_sub(16) as usize;
 }
 
+fn panel_width(w: u16) -> usize {
+    w.saturating_sub(4) as usize
+}
+
+/// Wrap `text` to `width` cells on word boundaries. A single word longer
+/// than the panel is split so it cannot run into the frame.
+pub fn wrap_lines(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut out = Vec::new();
+    for paragraph in text.lines() {
+        if paragraph.trim().is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        for word in paragraph.split_whitespace() {
+            let word_len = word.chars().count();
+            if word_len > width {
+                if !current.is_empty() {
+                    out.push(current);
+                    current = String::new();
+                }
+                let chars: Vec<char> = word.chars().collect();
+                for chunk in chars.chunks(width) {
+                    out.push(chunk.iter().collect());
+                }
+                continue;
+            }
+            if current.is_empty() {
+                current = word.to_string();
+            } else if current.chars().count() + 1 + word_len <= width {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                out.push(current);
+                current = word.to_string();
+            }
+        }
+        if !current.is_empty() {
+            out.push(current);
+        }
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
 fn draw_text_panel(c: &mut Canvas, h: u16, title: &str, text: &str, scroll: usize) {
     c.text(3, title, c.t.label);
-    let lines: Vec<&str> = text.lines().collect();
+    let lines = wrap_lines(text, panel_width(c.w));
     let first = 4;
     let last = h.saturating_sub(5);
     for (i, y) in (first..=last).enumerate() {
@@ -315,6 +363,14 @@ fn draw_text_panel(c: &mut Canvas, h: u16, title: &str, text: &str, scroll: usiz
             c.sides(y);
         }
     }
+}
+
+fn draw_banner(c: &mut Canvas, y: u16, text: &str, style: Style) -> u16 {
+    let lines = wrap_lines(text, panel_width(c.w));
+    for (i, line) in lines.iter().enumerate() {
+        c.text(y + i as u16, line, style);
+    }
+    y + lines.len() as u16
 }
 
 fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
@@ -446,13 +502,26 @@ fn load_line(state: &super::state::LoadState) -> String {
 }
 
 fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
+    let mut y = 3;
     if app.service_state("malurl") != "configured" {
-        c.text(3, "Malicious URL is not configured. Open F8.", c.t.error);
+        y = draw_banner(c, y, "Malicious URL is not configured. Open F8.", c.t.error);
     }
-    c.field(3, "DAYS", &app.malurl_days.to_string());
-    c.field(4, "FILE TYPE", &app.malurl_type);
+    if app.visible_malurl().is_empty() && !app.malurl_load.loaded && !app.malurl_load.failed {
+        y = draw_banner(c, y, "No feed has been loaded.", c.t.base);
+    } else if app.malurl_load.failed {
+        y = draw_banner(
+            c,
+            y,
+            &format!("Load failed: {}", app.malurl_load.message),
+            c.t.error,
+        );
+    } else if app.visible_malurl().is_empty() && app.malurl_load.loaded {
+        y = draw_banner(c, y, "The feed returned no URLs.", c.t.base);
+    }
+    c.field(y, "DAYS", &app.malurl_days.to_string());
+    c.field(y + 1, "FILE TYPE", &app.malurl_type);
     c.field(
-        5,
+        y + 2,
         "FETCHED",
         if app.malurl_when.is_empty() {
             "not loaded"
@@ -461,7 +530,7 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         },
     );
     c.field(
-        6,
+        y + 3,
         "FILTER",
         if app.filter.is_empty() {
             "(none)"
@@ -470,30 +539,14 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         },
     );
     let rows = app.visible_malurl();
-    draw_list(c, h, 8, &rows, app.sel, "URLS");
+    draw_list(c, h, y + 5, &rows, app.sel, "URLS");
 }
 
 fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
+    let mut y = 3;
     if app.service_state("msin") != "configured" {
-        c.text(3, "MSIN is not configured. Open F8.", c.t.error);
+        y = draw_banner(c, y, "MSIN is not configured. Open F8.", c.t.error);
     }
-    c.field(3, "SEVERITY", &app.msin_query.severity.join(","));
-    c.field(
-        4,
-        "SEARCH",
-        &format!(
-            "{} {}",
-            app.msin_query.search_field, app.msin_query.search_string
-        ),
-    );
-    c.field(
-        5,
-        "PAGE",
-        &format!(
-            "{} of {}  total {}",
-            app.msin_page, app.msin_total_pages, app.msin_total_count
-        ),
-    );
     let rows: Vec<String> = app
         .visible_msin()
         .iter()
@@ -508,21 +561,40 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
         })
         .collect();
     if rows.is_empty() && !app.msin_load.loaded && !app.msin_load.failed {
-        c.text(
-            7,
+        y = draw_banner(
+            c,
+            y,
             "No MSIN search has been run. Press S to search.",
             c.t.base,
         );
     } else if rows.is_empty() && app.msin_load.failed {
-        c.text(
-            7,
+        y = draw_banner(
+            c,
+            y,
             &format!("Load failed: {}", app.msin_load.message),
             c.t.error,
         );
     } else if rows.is_empty() {
-        c.text(7, "The search returned no MSINs.", c.t.base);
+        y = draw_banner(c, y, "The search returned no MSINs.", c.t.base);
     }
-    draw_list(c, h, 7, &rows, app.sel, "MSINS");
+    c.field(y, "SEVERITY", &app.msin_query.severity.join(","));
+    c.field(
+        y + 1,
+        "SEARCH",
+        &format!(
+            "{} {}",
+            app.msin_query.search_field, app.msin_query.search_string
+        ),
+    );
+    c.field(
+        y + 2,
+        "PAGE",
+        &format!(
+            "{} of {}  total {}",
+            app.msin_page, app.msin_total_pages, app.msin_total_count
+        ),
+    );
+    draw_list(c, h, y + 4, &rows, app.sel, "MSINS");
 }
 
 fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -570,33 +642,17 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
 }
 
 fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
+    let mut y = 3;
     if app.service_state("sia") == "base URL missing" {
-        c.text(
-            3,
+        y = draw_banner(
+            c,
+            y,
             "SIA base URL is missing. The guide gives no host. Open F8.",
             c.t.error,
         );
+    } else if app.service_state("sia") != "configured" {
+        y = draw_banner(c, y, "SIA is not configured. Open F8.", c.t.error);
     }
-    let actioned = match app.sia_query.is_actioned {
-        Some(true) => "true",
-        Some(false) => "false",
-        None => "any",
-    };
-    c.field(3, "ISACTIONED", actioned);
-    c.field(
-        4,
-        "DATES",
-        &format!("{} {}", app.sia_query.start_date, app.sia_query.end_date),
-    );
-    c.field(
-        5,
-        "SORT",
-        if app.sia_query.sort.is_empty() {
-            "(default)"
-        } else {
-            &app.sia_query.sort
-        },
-    );
     let rows: Vec<String> = app
         .visible_sia()
         .iter()
@@ -610,7 +666,39 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
             )
         })
         .collect();
-    draw_list(c, h, 7, &rows, app.sel, "ALERTS");
+    if rows.is_empty() && !app.sia_load.loaded && !app.sia_load.failed {
+        y = draw_banner(c, y, "No SIA list has been loaded.", c.t.base);
+    } else if app.sia_load.failed {
+        y = draw_banner(
+            c,
+            y,
+            &format!("Load failed: {}", app.sia_load.message),
+            c.t.error,
+        );
+    } else if rows.is_empty() {
+        y = draw_banner(c, y, "The list returned no alerts.", c.t.base);
+    }
+    let actioned = match app.sia_query.is_actioned {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "any",
+    };
+    c.field(y, "ISACTIONED", actioned);
+    c.field(
+        y + 1,
+        "DATES",
+        &format!("{} {}", app.sia_query.start_date, app.sia_query.end_date),
+    );
+    c.field(
+        y + 2,
+        "SORT",
+        if app.sia_query.sort.is_empty() {
+            "(default)"
+        } else {
+            &app.sia_query.sort
+        },
+    );
+    draw_list(c, h, y + 4, &rows, app.sel, "ALERTS");
 }
 
 fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -642,16 +730,23 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
 }
 
 fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
+    let mut y = 3;
     if app.service_state("phishing") == "base URL missing" {
-        c.text(
-            3,
+        y = draw_banner(
+            c,
+            y,
             "Phishing base URL is missing. The guide gives no host. Open F8.",
             c.t.error,
         );
+    } else if app.service_state("phishing") != "configured" {
+        y = draw_banner(c, y, "Phishing is not configured. Open F8.", c.t.error);
     }
-    c.field(3, "CLASS", &app.phishing.classification);
+    if app.takedowns.is_empty() {
+        y = draw_banner(c, y, "No local submissions.", c.t.base);
+    }
+    c.field(y, "CLASS", &app.phishing.classification);
     c.field(
-        4,
+        y + 1,
         "RESPONSE",
         if app.phishing.response_required {
             "true"
@@ -659,46 +754,32 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
             "false"
         },
     );
-    c.field(5, "COMMENT", &app.phishing.comment);
-    c.field(6, "PRIMARY", &app.phishing.primary_json);
-    c.field(7, "RELATED", &app.phishing.related_json);
-    c.field(8, "PAYLOAD", &app.phishing_payload_path);
-    c.text(9, "LOCAL SUBMISSIONS (not an AusCert status)", c.t.label);
+    c.field(y + 2, "COMMENT", &app.phishing.comment);
+    c.field(y + 3, "PRIMARY", &app.phishing.primary_json);
+    c.field(y + 4, "RELATED", &app.phishing.related_json);
+    c.field(y + 5, "PAYLOAD", &app.phishing_payload_path);
+    c.text(
+        y + 6,
+        "LOCAL SUBMISSIONS (not an AusCert status)",
+        c.t.label,
+    );
     let rows = app.takedowns.clone();
-    draw_list(c, h, 10, &rows, app.sel, "LOCAL");
+    draw_list(c, h, y + 7, &rows, app.sel, "LOCAL");
     if !app.phishing_result.is_empty() {
         c.text(h - 5, &app.phishing_result, c.t.value);
     }
 }
 
 fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
+    let mut y = 3;
     if app.service_state("misp") != "configured" {
-        c.text(
-            3,
+        y = draw_banner(
+            c,
+            y,
             "MISP URL is not configured. An AusCert MISP hostname is not assumed.",
             c.t.error,
         );
     }
-    let modes = [
-        "version",
-        "events",
-        "event",
-        "attribute",
-        "attribute search",
-        "event search",
-    ];
-    c.field(
-        3,
-        "MODE",
-        modes.get(app.misp_mode).copied().unwrap_or("version"),
-    );
-    c.field(4, "ID", &app.misp_id);
-    c.field(5, "VALUE", &app.misp_search.value);
-    c.field(
-        6,
-        "TYPE/CAT",
-        &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
-    );
     let rows: Vec<String> = app
         .visible_misp()
         .iter()
@@ -714,7 +795,39 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
             )
         })
         .collect();
-    draw_list(c, h, 8, &rows, app.sel, "RESULTS");
+    if rows.is_empty() && !app.misp_load.loaded && !app.misp_load.failed {
+        y = draw_banner(c, y, "No MISP request has been run.", c.t.base);
+    } else if app.misp_load.failed {
+        y = draw_banner(
+            c,
+            y,
+            &format!("Load failed: {}", app.misp_load.message),
+            c.t.error,
+        );
+    } else if rows.is_empty() {
+        y = draw_banner(c, y, "The request returned no rows.", c.t.base);
+    }
+    let modes = [
+        "version",
+        "events",
+        "event",
+        "attribute",
+        "attribute search",
+        "event search",
+    ];
+    c.field(
+        y,
+        "MODE",
+        modes.get(app.misp_mode).copied().unwrap_or("version"),
+    );
+    c.field(y + 1, "ID", &app.misp_id);
+    c.field(y + 2, "VALUE", &app.misp_search.value);
+    c.field(
+        y + 3,
+        "TYPE/CAT",
+        &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
+    );
+    draw_list(c, h, y + 5, &rows, app.sel, "RESULTS");
 }
 
 fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
@@ -839,6 +952,83 @@ mod tests {
         })
     }
 
+    fn empty_config_app() -> App {
+        App::new(Config {
+            path: PathBuf::from("/tmp/secops-cli-gui-empty.toml"),
+            stored: StoredConfig::default(),
+            portal_api_key: None,
+            misp_url: None,
+            misp_auth_key: None,
+            phishing_base_url: None,
+            sias_base_url: None,
+            malurl_base_url: "https://portal.auscert.org.au/api/v1/malurl".into(),
+            msin_base_url: "https://portal.auscert.org.au/api/msins/v1".into(),
+        })
+    }
+
+    fn inner_text(b: &Buffer) -> String {
+        (0..b.area.height)
+            .map(|y| {
+                (1..b.area.width.saturating_sub(1))
+                    .map(|x| b[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn joined_words(b: &Buffer) -> String {
+        inner_text(b)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn assert_intact(b: &Buffer, message: &str) {
+        let text = joined_words(b);
+        assert!(
+            text.contains(message),
+            "missing intact message {message:?} in:\n{}",
+            all_text(b)
+        );
+    }
+
+    fn visible_help_words(source: &str, w: u16, h: u16) -> Vec<String> {
+        let rows = h.saturating_sub(5).saturating_sub(4) + 1;
+        wrap_lines(source, panel_width(w))
+            .into_iter()
+            .take(rows as usize)
+            .flat_map(|line| {
+                line.split_whitespace()
+                    .map(ToOwned::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn assert_help_not_cut_mid_word(b: &Buffer, source: &str) {
+        let width = panel_width(b.area.width);
+        for line in wrap_lines(source, width) {
+            assert!(
+                line.chars().count() <= width,
+                "wrapped line wider than panel: {line}"
+            );
+        }
+        let rendered_tokens: Vec<String> = inner_text(b)
+            .split_whitespace()
+            .map(ToOwned::to_owned)
+            .collect();
+        for word in visible_help_words(source, b.area.width, b.area.height) {
+            if word.chars().count() <= width {
+                assert!(
+                    rendered_tokens.iter().any(|token| token == &word),
+                    "help word {word:?} missing or cut mid-word in:\n{}",
+                    all_text(b)
+                );
+            }
+        }
+    }
+
     fn render_to(app: &mut App, w: u16, h: u16) -> Buffer {
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
         term.draw(|f| draw(f, app, Theme::color())).unwrap();
@@ -889,5 +1079,137 @@ mod tests {
         app.malurl_load.loaded = true;
         let b = render_to(&mut app, 80, 24);
         assert!(!all_text(&b).contains('\u{1b}'));
+    }
+
+    #[test]
+    fn wrap_keeps_words_intact() {
+        let lines = wrap_lines("configured, not configured, or base URL missing.", 20);
+        assert!(lines.iter().all(|line| line.chars().count() <= 20));
+        assert_eq!(
+            lines
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            "configured, not configured, or base URL missing."
+        );
+        assert!(!lines
+            .iter()
+            .any(|line| line.ends_with("ba") && !line.contains("base")));
+    }
+
+    fn check_not_configured_and_empty(w: u16, h: u16) {
+        let cases = [
+            (
+                Screen::Malurl,
+                "Malicious URL is not configured. Open F8.",
+                "No feed has been loaded.",
+            ),
+            (
+                Screen::Msin,
+                "MSIN is not configured. Open F8.",
+                "No MSIN search has been run. Press S to search.",
+            ),
+            (
+                Screen::Sia,
+                "SIA base URL is missing. The guide gives no host. Open F8.",
+                "No SIA list has been loaded.",
+            ),
+            (
+                Screen::Phishing,
+                "Phishing base URL is missing. The guide gives no host. Open F8.",
+                "No local submissions.",
+            ),
+            (
+                Screen::Misp,
+                "MISP URL is not configured. An AusCert MISP hostname is not assumed.",
+                "No MISP request has been run.",
+            ),
+        ];
+        for (screen, missing, empty) in cases {
+            let mut app = empty_config_app();
+            app.screen = screen;
+            let b = render_to(&mut app, w, h);
+            assert_intact(&b, missing);
+            assert_intact(&b, empty);
+            let text = all_text(&b);
+            assert!(
+                !text.contains("1s not configured"),
+                "overlapping DAYS row:\n{text}"
+            );
+            assert!(
+                !text.contains("(0)earch"),
+                "overlapping MSIN empty state:\n{text}"
+            );
+            assert!(!text.contains("anyissing"), "overlapping SIA row:\n{text}");
+            assert!(
+                !text.contains("Email. The guide"),
+                "overlapping phishing row:\n{text}"
+            );
+            assert!(
+                !text.contains("versiongured"),
+                "overlapping MISP row:\n{text}"
+            );
+        }
+
+        let mut configured = app();
+        configured.config.phishing_base_url = Some("https://takedown.example.test/api".into());
+        configured.config.sias_base_url = Some("https://sias.example.test/api".into());
+        for screen in [
+            Screen::Malurl,
+            Screen::Msin,
+            Screen::Sia,
+            Screen::Phishing,
+            Screen::Misp,
+        ] {
+            configured.screen = screen;
+            let b = render_to(&mut configured, w, h);
+            let empty = match screen {
+                Screen::Malurl => "No feed has been loaded.",
+                Screen::Msin => "No MSIN search has been run. Press S to search.",
+                Screen::Sia => "No SIA list has been loaded.",
+                Screen::Phishing => "No local submissions.",
+                Screen::Misp => "No MISP request has been run.",
+                _ => "",
+            };
+            assert_intact(&b, empty);
+        }
+    }
+
+    #[test]
+    fn not_configured_and_empty_messages_are_intact_at_80x24() {
+        check_not_configured_and_empty(80, 24);
+    }
+
+    #[test]
+    fn not_configured_and_empty_messages_are_intact_at_100x30() {
+        check_not_configured_and_empty(100, 30);
+    }
+
+    fn check_help_wrap(w: u16, h: u16) {
+        let mut app = empty_config_app();
+        app.screen = Screen::Dashboard;
+        app.overlay = Overlay::Help;
+        let source = app.help_text();
+        let b = render_to(&mut app, w, h);
+        assert_help_not_cut_mid_word(&b, &source);
+        assert_intact(&b, "or base URL missing");
+        assert_intact(&b, "Secrets are never shown.");
+
+        app.overlay = Overlay::GuideView;
+        app.guide_sel = 0;
+        let guide = crate::docs::GUIDES[0].body;
+        let b = render_to(&mut app, w, h);
+        assert_help_not_cut_mid_word(&b, guide);
+    }
+
+    #[test]
+    fn help_and_guide_wrap_at_80x24() {
+        check_help_wrap(80, 24);
+    }
+
+    #[test]
+    fn help_and_guide_wrap_at_100x30() {
+        check_help_wrap(100, 30);
     }
 }
