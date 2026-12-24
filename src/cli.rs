@@ -6,12 +6,16 @@ use clap::{Args, Parser, Subcommand};
     version,
     about = "Command line client for documented AusCert analyst services",
     long_about = "secops-cli talks to the documented AusCert malicious URL feed, MSIN API, phishing takedown API, Sensitive Information Alerts API, and a configured MISP instance.\n\nRead commands never submit takedowns or change SIA state. Write commands require confirmation unless --yes is given.",
-    after_long_help = "Examples:\n  secops-cli configure status\n  secops-cli malurl --days 7 --file-type txt\n  secops-cli msin search --age-filter 7\n  secops-cli sia list --is-actioned false\n  secops-cli phishing submit --payload takedown.example.json --yes\n  secops-cli misp version\n\nThe same commands are available as secops when that binary is installed."
+    after_long_help = "Examples:\n  secops-cli configure status\n  secops-cli malurl --days 7 --file-type txt\n  secops-cli msin search --age-filter 7\n  secops-cli sia list --is-actioned false\n  secops-cli phishing submit --payload takedown.example.json --yes\n  secops-cli misp version\n  secops-cli gui\n  secops-cli docs --path-only\n\nThe same commands are available as secops when that binary is installed."
 )]
 pub struct Cli {
     /// Print JSON or structured API responses as JSON
     #[arg(long, global = true)]
     pub json: bool,
+
+    /// No colour. On gui, exit and use the text commands instead
+    #[arg(long, global = true)]
+    pub plain: bool,
 
     #[command(subcommand)]
     pub command: Command,
@@ -68,6 +72,28 @@ pub enum Command {
     Misp {
         #[command(subcommand)]
         command: MispCommand,
+    },
+
+    /// Open the full-screen analyst console
+    #[command(
+        after_long_help = "Examples:\n  secops-cli gui\n  NO_COLOR=1 secops-cli gui\n\nsecops-cli gui --plain exits and names the text commands.\nsecops-cli gui --json exits because the screen is not JSON."
+    )]
+    Gui,
+
+    /// Write the offline help guides
+    #[command(
+        after_long_help = "Examples:\n  secops-cli docs\n  secops-cli docs --path-only\n  secops-cli docs --output ./guides"
+    )]
+    Docs {
+        /// Print the written path and do not open a browser
+        #[arg(long)]
+        path_only: bool,
+        /// Directory for the guide files. Default is the secops-cli support folder
+        #[arg(long)]
+        output: Option<String>,
+        /// Try to open the index in a browser after writing
+        #[arg(long)]
+        open: bool,
     },
 }
 

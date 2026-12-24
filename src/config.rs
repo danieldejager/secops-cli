@@ -142,9 +142,38 @@ pub fn config_path() -> Result<PathBuf> {
             return Ok(PathBuf::from(path));
         }
     }
+    Ok(app_support_dir()?.join("config.toml"))
+}
+
+pub fn app_support_dir() -> Result<PathBuf> {
+    if let Ok(path) = env::var(ENV_CONFIG) {
+        if !path.trim().is_empty() {
+            let config = PathBuf::from(path);
+            if let Some(parent) = config.parent() {
+                return Ok(parent.to_path_buf());
+            }
+        }
+    }
     let dir = dirs::config_dir()
         .ok_or_else(|| Error::Config("could not determine the user config directory".into()))?;
-    Ok(dir.join("secops-cli").join("config.toml"))
+    Ok(dir.join("secops-cli"))
+}
+
+pub fn env_is_set(name: &str) -> bool {
+    env_override(name).is_some()
+}
+
+pub fn setting_from_env(setting: &str) -> bool {
+    match setting {
+        "portal_api_key" => env_is_set(ENV_PORTAL_KEY),
+        "misp_url" => env_is_set(ENV_MISP_URL),
+        "misp_auth_key" => env_is_set(ENV_MISP_KEY),
+        "phishing_base_url" => env_is_set(ENV_PHISHING_BASE),
+        "sias_base_url" => env_is_set(ENV_SIAS_BASE),
+        "malurl_base_url" => env_is_set(ENV_MALURL_BASE),
+        "msin_base_url" => env_is_set(ENV_MSIN_BASE),
+        _ => false,
+    }
 }
 
 pub fn mask_secret(value: Option<&str>) -> String {

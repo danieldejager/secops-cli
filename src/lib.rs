@@ -1,11 +1,19 @@
+pub mod activity;
 pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod confirm;
 pub mod csvutil;
+pub mod docs;
 pub mod error;
+pub mod export;
+pub mod files;
+pub mod gui;
 pub mod http;
+pub mod osc52;
 pub mod output;
+pub mod ratelimit;
+pub mod sanitize;
 pub mod validate;
 
 use clap::Parser;

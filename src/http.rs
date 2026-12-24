@@ -69,18 +69,31 @@ impl MispClient {
             .set("User-Agent", USER_AGENT);
         send(request)
     }
+
+    /// POST used only for documented MISP restSearch reads.
+    pub fn post_json(&self, url: &str, body: &serde_json::Value) -> Result<HttpResponse> {
+        let request = agent()
+            .post(url)
+            .set("Authorization", &self.auth_key)
+            .set("Accept", "application/json")
+            .set("Content-Type", "application/json")
+            .set("User-Agent", USER_AGENT);
+        send_json(request, body)
+    }
 }
 
 fn agent() -> ureq::Agent {
+    // Do not follow redirects. A redirect to another host must never receive
+    // API-Key or Authorization.
     ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
-        .redirects(5)
+        .redirects(0)
         .build()
 }
 
 fn send(request: ureq::Request) -> Result<HttpResponse> {
     match request.call() {
-        Ok(response) => read_response(response),
+        Ok(response) => refuse_redirect(read_response(response)?),
         Err(ureq::Error::Status(_, response)) => {
             let parsed = read_response(response)?;
             Err(http_error(&parsed))
@@ -93,7 +106,7 @@ fn send(request: ureq::Request) -> Result<HttpResponse> {
 
 fn send_json(request: ureq::Request, body: &serde_json::Value) -> Result<HttpResponse> {
     match request.send_json(body) {
-        Ok(response) => read_response(response),
+        Ok(response) => refuse_redirect(read_response(response)?),
         Err(ureq::Error::Status(_, response)) => {
             let parsed = read_response(response)?;
             Err(http_error(&parsed))
@@ -101,6 +114,14 @@ fn send_json(request: ureq::Request, body: &serde_json::Value) -> Result<HttpRes
         Err(ureq::Error::Transport(transport)) => {
             Err(Error::message(format!("request failed: {transport}")))
         }
+    }
+}
+
+fn refuse_redirect(response: HttpResponse) -> Result<HttpResponse> {
+    if (300..400).contains(&response.status) {
+        Err(http_error(&response))
+    } else {
+        Ok(response)
     }
 }
 
@@ -122,6 +143,12 @@ fn read_response(response: ureq::Response) -> Result<HttpResponse> {
 }
 
 fn http_error(response: &HttpResponse) -> Error {
+    if (300..400).contains(&response.status) {
+        return Error::message(format!(
+            "HTTP {} {}: redirect refused so credentials are not sent to another host",
+            response.status, response.reason
+        ));
+    }
     let mut body = response.body_text();
     if response.status == 429 {
         let mut extra = String::from("Rate limit exceeded.");
@@ -135,6 +162,20 @@ fn http_error(response: &HttpResponse) -> Error {
         body = extra;
     }
     Error::http(response.status, response.reason.clone(), &body)
+}
+
+pub fn plain_status_message(status: u16) -> &'static str {
+    match status {
+        400 => "bad request",
+        401 => "unauthorised",
+        403 => "forbidden",
+        404 => "not found",
+        422 => "validation error",
+        429 => "rate limit exceeded",
+        500 => "server error",
+        503 => "service unavailable",
+        _ => "request failed",
+    }
 }
 
 pub fn join_url(base: &str, path: &str) -> String {
@@ -157,7 +198,7 @@ pub fn with_query(url: &str, pairs: &[(String, String)]) -> String {
     format!("{url}?{query}")
 }
 
-fn encode(value: &str) -> String {
+pub fn encode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.as_bytes() {
         match *byte {

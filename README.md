@@ -14,6 +14,8 @@ There is no bulletin or advisory collection in this tool.
 
 The binary name is `secops-cli`. A second binary named `secops` is built from the same code and accepts the same commands.
 
+`secops-cli gui` and `secops gui` open a full-screen analyst console. `secops-cli docs` writes the offline help guides.
+
 ## Licence
 
 This project is licensed under the GNU General Public License v3.0. See `LICENSE`.
@@ -234,6 +236,48 @@ secops-cli misp event 12345
 secops-cli misp attribute 12345
 ```
 
+## GUI
+
+```
+secops-cli gui
+secops gui
+NO_COLOR=1 secops-cli gui
+```
+
+The screen uses the same DOS-style frame as `qualys gui`: blue background, title bar with the app name, version and screen name, cyan values, a yellow bar on the selected row, a status line and a key bar. The terminal must be at least 80x24. A smaller terminal shows a clear message.
+
+`secops-cli gui --plain` exits and names the text commands. `secops-cli gui --json` exits because the screen is not JSON.
+
+Screens:
+
+| Key | Screen |
+| --- | --- |
+| F1 | Help and guides |
+| F2 | Dashboard |
+| F3 | Malicious URLs |
+| F4 | MSINs |
+| F5 | Sensitive Information Alerts |
+| F6 | Phishing Takedown |
+| F7 | MISP |
+| F8 | Configuration |
+| F9 | Activity log |
+
+Keys: UP/DOWN, PGUP/PGDN, HOME/END move; ENTER opens detail; ESC goes back one level and cancels a running request; `/` filters or searches; E then C exports CSV, E then J exports JSON; C copies the selected value through OSC 52; R refreshes; Q quits.
+
+The only GUI writes are phishing submission, a single SIA actioned change and a bulk SIA actioned change. Each write shows the service, the target and the exact request body. The default choice is No.
+
+GUI requests require `https://`. `http://` is allowed only for loopback addresses. Redirects are not followed.
+
+F1 opens help for the current screen and the offline guide library. Guides are compiled into the binary and do not fetch from the portal.
+
+```
+secops-cli docs
+secops-cli docs --path-only
+secops-cli docs --output ./guides
+```
+
+Opening a browser is optional (`--open`) and is not required.
+
 ## CSV export
 
 `--csv` on `msin search` and `sia list` writes CSV. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with a single quote so spreadsheet software does not treat them as formulas.
@@ -250,9 +294,11 @@ Install a current stable Rust toolchain, then from the repository root:
 cargo build --release
 cargo test
 cargo fmt --check
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
 ./target/release/secops-cli --help
 ./target/release/secops --help
+./target/release/secops-cli gui
+./target/release/secops-cli docs --path-only
 ```
 
 Install both binaries onto your `PATH`:

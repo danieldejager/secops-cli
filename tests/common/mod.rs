@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -28,6 +30,7 @@ pub struct MockResponse {
     pub reason: String,
     pub body: String,
     pub content_type: String,
+    pub extra_headers: Vec<(String, String)>,
 }
 
 impl MockResponse {
@@ -37,6 +40,7 @@ impl MockResponse {
             reason: reason_for(status).to_string(),
             body: body.to_string(),
             content_type: "application/json".to_string(),
+            extra_headers: Vec::new(),
         }
     }
 
@@ -46,7 +50,14 @@ impl MockResponse {
             reason: reason_for(status).to_string(),
             body: body.to_string(),
             content_type: content_type.to_string(),
+            extra_headers: Vec::new(),
         }
+    }
+
+    pub fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.extra_headers
+            .push((name.to_string(), value.to_string()));
+        self
     }
 }
 
@@ -162,13 +173,17 @@ fn try_parse_request(buf: &[u8]) -> Option<RecordedRequest> {
 
 fn write_response(stream: &mut TcpStream, response: &MockResponse) -> std::io::Result<()> {
     let body = response.body.as_bytes();
-    let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+    let mut header = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
         response.status,
         response.reason,
         response.content_type,
         body.len()
     );
+    for (name, value) in &response.extra_headers {
+        header.push_str(&format!("{name}: {value}\r\n"));
+    }
+    header.push_str("\r\n");
     stream.write_all(header.as_bytes())?;
     stream.write_all(body)?;
     stream.flush()
@@ -181,8 +196,13 @@ fn reason_for(status: u16) -> &'static str {
         204 => "No Content",
         207 => "Multi-Status",
         400 => "Bad Request",
+        302 => "Found",
         401 => "Unauthorised",
+        403 => "Forbidden",
+        404 => "Not Found",
+        422 => "Unprocessable Entity",
         429 => "Too Many Requests",
+        503 => "Service Unavailable",
         500 => "Internal Server Error",
         _ => "OK",
     }

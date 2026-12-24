@@ -51,6 +51,7 @@ pub fn status_reason(status: u16) -> &'static str {
         401 => "Unauthorised",
         403 => "Forbidden",
         404 => "Not Found",
+        207 => "Partial success",
         422 => "Unprocessable Entity",
         429 => "Too Many Requests",
         500 => "Internal Server Error",

@@ -78,6 +78,147 @@ pub fn validate_classification(value: &str) -> Result<&str> {
     }
 }
 
+pub fn validate_one_of<'a>(value: &'a str, allowed: &[&str], label: &str) -> Result<&'a str> {
+    if allowed.contains(&value) {
+        Ok(value)
+    } else {
+        Err(Error::Invalid(format!(
+            "{label} must be one of: {}",
+            allowed.join(", ")
+        )))
+    }
+}
+
+pub fn validate_severity(value: &str) -> Result<()> {
+    validate_one_of(
+        value,
+        &["info", "low", "medium", "high", "critical"],
+        "severity",
+    )?;
+    Ok(())
+}
+
+pub fn validate_age_filter(value: u32) -> Result<u32> {
+    if value < 1 {
+        Err(Error::Invalid("age_filter minimum is 1".into()))
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn validate_page(value: u32) -> Result<u32> {
+    if value < 1 {
+        Err(Error::Invalid("page minimum is 1".into()))
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn validate_msin_page_size(value: u32) -> Result<u32> {
+    if !(1..=100).contains(&value) {
+        Err(Error::Invalid("page_size must be between 1 and 100".into()))
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn validate_sia_page_size(value: u32) -> Result<u32> {
+    if value == 0 || value > 100 {
+        Err(Error::Invalid("pageSize must be between 1 and 100".into()))
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn validate_sia_sort(value: &str) -> Result<&str> {
+    validate_one_of(
+        value,
+        &["dateSent", "-dateSent", "actionedDate", "-actionedDate"],
+        "sort",
+    )
+}
+
+pub fn validate_date_range(start: Option<&str>, end: Option<&str>) -> Result<()> {
+    if let Some(start) = start {
+        validate_date(start, "startDate")?;
+    }
+    if let Some(end) = end {
+        validate_date(end, "endDate")?;
+    }
+    if let (Some(start), Some(end)) = (start, end) {
+        if start > end {
+            return Err(Error::Invalid("startDate must not be after endDate".into()));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_misp_id(value: &str, label: &str) -> Result<()> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Invalid(format!("{label} must not be empty")));
+    }
+    if trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(());
+    }
+    validate_uuid(trimmed, label)
+}
+
+/// GUI rule: https everywhere, http only for loopback so tests can use a mock.
+pub fn validate_gui_url(url: &str) -> Result<String> {
+    let trimmed = url.trim().trim_end_matches('/').to_string();
+    if trimmed.is_empty() {
+        return Err(Error::Invalid("URL must not be empty".into()));
+    }
+    if trimmed.starts_with("https://") {
+        return Ok(trimmed);
+    }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        let host = rest.split('/').next().unwrap_or("");
+        let host = host.split('@').next_back().unwrap_or(host);
+        let host = if let Some(stripped) = host.strip_prefix('[') {
+            stripped.split(']').next().unwrap_or(stripped)
+        } else {
+            host.split(':').next().unwrap_or(host)
+        };
+        if matches!(host, "127.0.0.1" | "::1" | "localhost") {
+            return Ok(trimmed);
+        }
+        return Err(Error::Invalid(
+            "GUI requests require https://, except http:// for loopback addresses".into(),
+        ));
+    }
+    Err(Error::Invalid(
+        "URL must start with https://, or http:// for loopback addresses".into(),
+    ))
+}
+
+pub fn host_of(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let hostport = rest.split('/').next().unwrap_or("");
+    let hostport = hostport.split('@').next_back().unwrap_or(hostport);
+    if hostport.starts_with('[') {
+        let inner = hostport.trim_start_matches('[');
+        return inner.split(']').next().map(|h| h.to_ascii_lowercase());
+    }
+    Some(
+        hostport
+            .split(':')
+            .next()
+            .unwrap_or(hostport)
+            .to_ascii_lowercase(),
+    )
+}
+
+pub fn same_host(a: &str, b: &str) -> bool {
+    match (host_of(a), host_of(b)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
