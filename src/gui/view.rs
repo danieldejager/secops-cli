@@ -600,11 +600,10 @@ fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
 
 fn load_line(state: &super::state::LoadState) -> String {
     if state.failed {
-        let code = state
-            .status
-            .map(|s| format!("HTTP {s}"))
-            .unwrap_or_else(|| "failed".into());
-        format!("failed {code}: {}", state.message)
+        match state.status {
+            Some(status) => format!("failed HTTP {status}: {}", state.message),
+            None => format!("failed: {}", state.message),
+        }
     } else if !state.loaded {
         "not loaded".into()
     } else {

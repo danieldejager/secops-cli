@@ -229,6 +229,7 @@ pub struct App {
     pub dashboard_sia: LoadState,
     pub dashboard_misp: LoadState,
     pub dashboard_phishing: LoadState,
+    pub sia_partial: Option<String>,
 }
 
 impl App {
@@ -301,6 +302,7 @@ impl App {
             dashboard_sia: LoadState::default(),
             dashboard_misp: LoadState::default(),
             dashboard_phishing: LoadState::default(),
+            sia_partial: None,
         };
         app.refresh_config_labels();
         app
@@ -1349,6 +1351,7 @@ impl App {
             return Action::None;
         }
         self.clear_field_error();
+        self.sia_partial = None;
         self.loading_msg("Loading Sensitive Information Alerts...");
         Action::Fetch(FetchKind::SiaList)
     }

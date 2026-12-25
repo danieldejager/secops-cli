@@ -403,12 +403,14 @@ fn apply_result(
                     start_sia_reload(app, tx);
                 }
                 Ok(WriteOutcome::Sia207 { missing }) => {
-                    app.error(format!(
+                    let message = format!(
                         "HTTP 207 partial success. missing_or_unauthorised_ids: {}",
                         missing.join(", ")
-                    ));
+                    );
+                    app.sia_partial = Some(message.clone());
                     let _ = activity::record("sia", "bulk", "write", "207", None, &[]);
                     start_sia_reload(app, tx);
+                    app.error(message);
                 }
                 Ok(WriteOutcome::Phishing { message, ticket }) => {
                     app.phishing_result = format!("HTTP 202 {message} ticket {ticket}");
@@ -555,7 +557,11 @@ fn apply_json(app: &mut App, kind: FetchKind, value: Value) {
                 count: Some(rows.len()),
             };
             app.dashboard_sia = app.sia_load.clone();
-            app.info(format!("Loaded {} alerts", rows.len()));
+            if let Some(message) = app.sia_partial.clone() {
+                app.error(message);
+            } else {
+                app.info(format!("Loaded {} alerts", rows.len()));
+            }
             let _ = activity::record("sia", "list", "sias", "ok", None, &[]);
         }
         FetchKind::SiaGet { id } => {
@@ -642,10 +648,11 @@ fn fail_json(app: &mut App, kind: FetchKind, err: ApiFailure) {
         count: None,
     };
     match kind {
-        FetchKind::MsinSearch | FetchKind::MsinGet { .. } => {
+        FetchKind::MsinSearch => {
             app.msin_load = state.clone();
             app.dashboard_msin = state;
         }
+        FetchKind::MsinGet { .. } => {}
         FetchKind::SiaList | FetchKind::SiaGet { .. } => {
             app.sia_load = state.clone();
             app.dashboard_sia = state;
@@ -853,5 +860,132 @@ fn do_export(app: &App, json: bool, include_cred: bool) -> Result<std::path::Pat
         _ => Err(crate::error::Error::Invalid(
             "nothing to export on this screen".into(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, StoredConfig};
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+
+    fn test_app() -> App {
+        App::new(Config {
+            path: PathBuf::from("/tmp/secops-cli-gui-test.toml"),
+            stored: StoredConfig::default(),
+            portal_api_key: Some("placeholder-portal-key".into()),
+            misp_url: Some("https://misp.example.test".into()),
+            misp_auth_key: Some("placeholder-misp-key".into()),
+            phishing_base_url: Some("https://takedown.example.test/api".into()),
+            sias_base_url: Some("https://sias.example.test/api".into()),
+            malurl_base_url: "https://portal.auscert.org.au/api/v1/malurl".into(),
+            msin_base_url: "https://portal.auscert.org.au/api/msins/v1".into(),
+        })
+    }
+
+    #[test]
+    fn bulk_207_stays_visible_after_list_reload() {
+        let mut app = test_app();
+        app.screen = Screen::Sia;
+        app.request_id = 1;
+        let (tx, _rx) = mpsc::channel();
+        apply_result(
+            &mut app,
+            WorkResult::Write {
+                id: 1,
+                kind: WriteKind::SiaBulk {
+                    body: serde_json::json!({"actioned": []}),
+                },
+                result: Ok(WriteOutcome::Sia207 {
+                    missing: vec!["546af863-1a22-4a68-a0ee-f96b05c776b2".into()],
+                }),
+            },
+            &mut HashMap::new(),
+            &tx,
+        );
+        assert!(
+            app.status.contains("HTTP 207 partial success"),
+            "{}",
+            app.status
+        );
+        assert!(
+            app.status.contains("546af863-1a22-4a68-a0ee-f96b05c776b2"),
+            "{}",
+            app.status
+        );
+        let reload_id = app.request_id;
+        apply_result(
+            &mut app,
+            WorkResult::Json {
+                id: reload_id,
+                kind: FetchKind::SiaList,
+                result: Ok(serde_json::json!({
+                    "results": [
+                        {"id": "546af863-1a22-4a68-a0ee-f96b05c776bf", "actioned": true}
+                    ]
+                })),
+            },
+            &mut HashMap::new(),
+            &tx,
+        );
+        assert!(
+            app.status.contains("HTTP 207 partial success"),
+            "{}",
+            app.status
+        );
+        assert!(
+            app.status.contains("546af863-1a22-4a68-a0ee-f96b05c776b2"),
+            "{}",
+            app.status
+        );
+        assert!(!app.status.contains("Loaded 1 alerts"), "{}", app.status);
+        assert_eq!(app.sia_rows.len(), 1);
+    }
+
+    #[test]
+    fn failed_msin_detail_does_not_fail_the_search() {
+        let mut app = test_app();
+        app.msin_load = LoadState {
+            loaded: true,
+            failed: false,
+            status: Some(200),
+            message: "ok".into(),
+            when: "now".into(),
+            count: Some(6),
+        };
+        app.dashboard_msin = app.msin_load.clone();
+        fail_json(
+            &mut app,
+            FetchKind::MsinGet {
+                id: "short-01".into(),
+            },
+            ApiFailure {
+                status: None,
+                message: "invalid input: msin_id must be 20 to 22 characters long".into(),
+                unknown_outcome: false,
+            },
+        );
+        assert!(app.msin_load.loaded);
+        assert!(!app.msin_load.failed);
+        assert!(!app.dashboard_msin.failed);
+        assert_eq!(app.dashboard_msin.count, Some(6));
+        assert!(app.status.contains("msin_id must be 20 to 22"));
+        app.screen = Screen::Dashboard;
+        let backend = ratatui::backend::TestBackend::new(100, 30);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| view::draw(frame, &mut app, view::Theme::mono()))
+            .unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let mut text = String::new();
+        for y in 0..30 {
+            for x in 0..100 {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        assert!(!text.contains("failed failed"), "{text}");
+        assert!(text.contains("6  loaded"), "{text}");
     }
 }
