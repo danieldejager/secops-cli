@@ -473,6 +473,31 @@ pub fn misp_events_page(config: &Config, page: u32, limit: u32) -> Result<Value>
     misp_event_search(config, &search)
 }
 
+pub fn misp_row_is_version(row: &Value) -> bool {
+    row.get("version").is_some()
+        && row.get("event_id").is_none()
+        && row.get("info").is_none()
+        && row.get("type").is_none()
+}
+
+pub fn misp_version_line(row: &Value) -> String {
+    let Some(object) = row.as_object() else {
+        return row.to_string();
+    };
+    object
+        .iter()
+        .map(|(key, value)| {
+            let text = match value {
+                Value::String(text) => text.clone(),
+                Value::Null => "not provided".into(),
+                other => other.to_string(),
+            };
+            format!("{key} {text}")
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
 pub fn misp_row_is_event(row: &Value) -> bool {
     let attribute = ["event_id", "type", "category", "value"]
         .iter()

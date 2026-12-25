@@ -2,6 +2,7 @@ use crate::error::{Error, Result};
 use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,15 +31,42 @@ fn read_cancellable(mut reader: impl Read, cancel: Option<&CancelSlot>) -> Resul
     // rejected only because the status line and headers are included.
     let limit = MAX_RESPONSE_BYTES.saturating_add(64 * 1024);
     let mut raw = Vec::new();
-    reader
-        .by_ref()
-        .take((limit as u64).saturating_add(1))
-        .read_to_end(&mut raw)
-        .map_err(|err| cancelled_or_io(err, cancel))?;
-    if raw.len() > limit {
-        return Err(too_large());
+    let mut buf = [0_u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if raw.len() > limit {
+                    return Err(too_large());
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) if peer_closed(&err) => {
+                if cancel.is_some_and(CancelSlot::was_cancelled) {
+                    return Err(Error::message("request cancelled"));
+                }
+                // A TLS peer may close without close_notify after the HTTP
+                // response is already complete. Keep the bytes received.
+                break;
+            }
+            Err(err) => return Err(cancelled_or_io(err, cancel)),
+        }
+    }
+    if cancel.is_some_and(CancelSlot::was_cancelled) {
+        return Err(Error::message("request cancelled"));
     }
     Ok(raw)
+}
+
+fn peer_closed(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe
+    ) || err.to_string().contains("close_notify")
 }
 
 fn content_length_too_large(value: &str) -> bool {
@@ -142,6 +170,7 @@ impl MispClient {
 #[derive(Clone, Default)]
 pub struct CancelSlot {
     stream: Arc<Mutex<Option<TcpStream>>>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl CancelSlot {
@@ -150,11 +179,16 @@ impl CancelSlot {
     }
 
     pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
         if let Ok(guard) = self.stream.lock() {
             if let Some(stream) = guard.as_ref() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
         }
+    }
+
+    fn was_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     fn remember(&self, stream: &TcpStream) {
@@ -319,6 +353,11 @@ fn cancellable_exchange_inner(
         ));
     };
 
+    if !http_response_complete(&raw) {
+        return Err(Error::message(
+            "connection closed before the response finished",
+        ));
+    }
     let response = parse_http_response(&raw)?;
     if response.body.len() > MAX_RESPONSE_BYTES {
         return Err(too_large());
@@ -361,16 +400,10 @@ fn split_request_url(url: &str) -> Result<(String, String, u16, String)> {
 }
 
 fn cancelled_or_io(err: std::io::Error, cancel: Option<&CancelSlot>) -> Error {
-    let _ = cancel;
-    if matches!(
-        err.kind(),
-        std::io::ErrorKind::UnexpectedEof
-            | std::io::ErrorKind::ConnectionReset
-            | std::io::ErrorKind::ConnectionAborted
-            | std::io::ErrorKind::BrokenPipe
-            | std::io::ErrorKind::Interrupted
-    ) {
+    if cancel.is_some_and(CancelSlot::was_cancelled) {
         Error::message("request cancelled")
+    } else if peer_closed(&err) {
+        Error::message("connection closed before the response finished")
     } else {
         Error::message(format!("request failed: {err}"))
     }
@@ -397,11 +430,40 @@ fn tls_stream(
     Ok(rustls::StreamOwned::new(conn, tcp))
 }
 
+fn http_response_complete(raw: &[u8]) -> bool {
+    let Some(header_end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&raw[..header_end]);
+    let body = &raw[header_end + 4..];
+    let mut chunked = false;
+    let mut content_length = None;
+    for line in head.split("\r\n").skip(1) {
+        if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
+            if name.eq_ignore_ascii_case("transfer-encoding") {
+                chunked = value
+                    .split(',')
+                    .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.parse::<usize>().ok();
+            }
+        }
+    }
+    if chunked {
+        decode_chunked(body).is_ok()
+    } else if let Some(length) = content_length {
+        body.len() >= length
+    } else {
+        true
+    }
+}
+
 fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
     let header_end = raw
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
-        .ok_or_else(|| Error::message("request cancelled"))?;
+        .ok_or_else(|| Error::message("connection closed before the response finished"))?;
     let (head, rest) = raw.split_at(header_end + 4);
     let head = String::from_utf8_lossy(head);
     let mut lines = head.split("\r\n");
@@ -436,7 +498,12 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
     let body = if chunked {
         decode_chunked(rest)?
     } else if let Some(length) = content_length {
-        rest.get(..length.min(rest.len())).unwrap_or(rest).to_vec()
+        if rest.len() < length {
+            return Err(Error::message(
+                "connection closed before the response finished",
+            ));
+        }
+        rest[..length].to_vec()
     } else {
         rest.to_vec()
     };
@@ -692,6 +759,61 @@ mod cancel_tests {
         let addr = serve_once(b"HTTP/1.1 200 OK\r\n\r\nhttp://evil.example/a\n");
         let response = gui_get(addr);
         assert_eq!(response.body_text(), "http://evil.example/a\n");
+    }
+
+    struct CloseWithoutNotify {
+        data: Vec<u8>,
+        pos: usize,
+    }
+
+    impl Read for CloseWithoutNotify {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.pos >= self.data.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "peer closed connection without sending TLS close_notify",
+                ));
+            }
+            let n = (self.data.len() - self.pos).min(buf.len());
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn complete_response_survives_close_without_notify() {
+        let raw = read_cancellable(
+            CloseWithoutNotify {
+                data: b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".to_vec(),
+                pos: 0,
+            },
+            None,
+        )
+        .unwrap();
+        assert!(http_response_complete(&raw));
+        let response = parse_http_response(&raw).unwrap();
+        assert_eq!(response.status, 204);
+        assert!(response.body.is_empty());
+    }
+
+    #[test]
+    fn incomplete_close_is_not_called_cancelled() {
+        let raw = read_cancellable(
+            CloseWithoutNotify {
+                data: b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nshort".to_vec(),
+                pos: 0,
+            },
+            None,
+        )
+        .unwrap();
+        assert!(!http_response_complete(&raw));
+        let err = parse_http_response(&raw).unwrap_err().to_string();
+        assert!(
+            err.contains("connection closed before the response finished"),
+            "{err}"
+        );
+        assert!(!err.contains("request cancelled"), "{err}");
     }
 
     #[test]

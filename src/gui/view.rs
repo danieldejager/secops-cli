@@ -664,17 +664,25 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
     let mut extra = draw_field_error(c, y, app, "SEVERITY", &severity);
     let search = format!(
         "{} {}",
-        app.msin_query.search_field, app.msin_query.search_string
+        mark_subfield(&app.msin_query.search_field, app.field == 2),
+        mark_subfield(
+            if app.msin_query.search_string.is_empty() {
+                "(empty)"
+            } else {
+                &app.msin_query.search_string
+            },
+            app.field == 3
+        )
     );
     c.field_mark(y + 1 + extra, "SEARCH", &search, matches!(app.field, 2 | 3));
     extra += draw_field_error(c, y + 1 + extra, app, "SEARCH", &search);
     let filters = format!(
         "{}  age {}  {} {}  size {}",
-        app.msin_query.include_exclude,
-        app.msin_query.age_filter,
-        app.msin_query.sort_by,
-        app.msin_query.order,
-        app.msin_query.page_size
+        mark_subfield(&app.msin_query.include_exclude, app.field == 1),
+        mark_subfield(&app.msin_query.age_filter.to_string(), app.field == 4),
+        mark_subfield(&app.msin_query.sort_by, app.field == 5),
+        mark_subfield(&app.msin_query.order, app.field == 6),
+        mark_subfield(&app.msin_query.page_size.to_string(), app.field == 8)
     );
     c.field_mark(
         y + 2 + extra,
@@ -772,7 +780,11 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         None => "any",
     };
     c.field_mark(y, "ISACTIONED", actioned, app.field == 0);
-    let dates = format!("{} {}", app.sia_query.start_date, app.sia_query.end_date);
+    let dates = format!(
+        "{} {}",
+        mark_subfield(&app.sia_query.start_date, app.field == 1),
+        mark_subfield(&app.sia_query.end_date, app.field == 2)
+    );
     c.field_mark(y + 1, "DATES", &dates, matches!(app.field, 1 | 2));
     let mut extra = draw_field_error(c, y + 1, app, "DATES", &dates);
     let sort = if app.sia_query.sort.is_empty() {
@@ -781,7 +793,11 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         app.sia_query.sort.clone()
     };
     c.field_mark(y + 2 + extra, "SORT", &sort, app.field == 3);
-    let page = format!("{}  size {}", app.sia_query.page, app.sia_query.page_size);
+    let page = format!(
+        "{}  size {}",
+        mark_subfield(&app.sia_query.page.to_string(), app.field == 4),
+        mark_subfield(&app.sia_query.page_size.to_string(), app.field == 5)
+    );
     c.field_mark(y + 3 + extra, "PAGE", &page, matches!(app.field, 4 | 5));
     extra += draw_field_error(c, y + 3 + extra, app, "PAGE", &page);
     draw_list(c, h, y + 4 + extra, &rows, app.sel, "ALERTS");
@@ -887,7 +903,9 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
         .visible_misp()
         .iter()
         .map(|row| {
-            if crate::gui::api::misp_row_is_event(row) {
+            if crate::gui::api::misp_row_is_version(row) {
+                crate::gui::api::misp_version_line(row)
+            } else if crate::gui::api::misp_row_is_event(row) {
                 format!(
                     "{}  {}  {}",
                     crate::gui::api::field_or_missing(row, "id"),
@@ -944,7 +962,11 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
     c.field_mark(
         y + 3 + extra,
         "TYPE/CAT",
-        &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
+        &format!(
+            "{} {}",
+            mark_subfield(&app.misp_search.type_name, app.field == 3),
+            mark_subfield(&app.misp_search.category, app.field == 4)
+        ),
         matches!(app.field, 3 | 4),
     );
     c.field_mark(y + 4 + extra, "TAGS", &app.misp_search.tags, app.field == 5);
@@ -1039,6 +1061,14 @@ fn draw_activity(c: &mut Canvas, h: u16, app: &App) {
         c.t.label,
     );
     draw_list(c, h, 4, &app.activity_lines, app.sel, "LOG");
+}
+
+fn mark_subfield(value: &str, selected: bool) -> String {
+    if selected {
+        format!("[{value}]")
+    } else {
+        value.to_string()
+    }
 }
 
 fn draw_field_error(c: &mut Canvas, y: u16, app: &App, field: &str, value: &str) -> u16 {
@@ -1734,6 +1764,38 @@ mod tests {
             assert!(action.contains("TAB Field"), "{action}");
             assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
         }
+    }
+
+    #[test]
+    fn misp_version_row_shows_version_fields() {
+        let mut app = app();
+        app.screen = Screen::Misp;
+        app.misp_mode = 0;
+        app.misp_load.loaded = true;
+        app.misp_rows = vec![serde_json::json!({"version":"2.4.222","perm_sync":true})];
+        let b = render_to(&mut app, 80, 24);
+        let text = all_text(&b);
+        assert!(text.contains("version 2.4.222"), "{text}");
+        assert!(text.contains("perm_sync true"), "{text}");
+        let row = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|line| line.contains("2.4.222"))
+            .expect("version row");
+        assert!(!row.contains("not provided"), "{row}");
+    }
+
+    #[test]
+    fn selected_subfield_is_marked() {
+        let mut app = app();
+        app.screen = Screen::Msin;
+        app.field = 4;
+        let b = render_to(&mut app, 80, 24);
+        let filters = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|row| row.contains("FILTERS"))
+            .expect("FILTERS row");
+        assert!(filters.contains("age [2]"), "{filters}");
+        assert!(!filters.contains("[include]"), "{filters}");
     }
 
     #[test]
