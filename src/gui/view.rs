@@ -95,6 +95,8 @@ struct Canvas<'a> {
     buf: &'a mut Buffer,
     w: u16,
     t: Theme,
+    /// First row of the status divider. Content is drawn above this row.
+    bottom: u16,
 }
 
 impl Canvas<'_> {
@@ -348,7 +350,31 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
         }
         return;
     }
-    let mut c = Canvas { buf, w, t };
+    let status_style = match app.status_kind {
+        StatusKind::Info => t.value,
+        StatusKind::Loading => t.loading,
+        StatusKind::Error => t.error,
+    };
+    let status = match app.status_kind {
+        StatusKind::Loading => format!("LOADING: {}  (ESC cancels)", app.status),
+        StatusKind::Error => format!("ERROR: {}", app.status),
+        StatusKind::Info => app.status.clone(),
+    };
+    let status_lines = wrap_lines(&status, panel_width(w));
+    let max_status_rows = h.saturating_sub(10).max(1) as usize;
+    let status_lines = if status_lines.len() > max_status_rows {
+        status_lines.into_iter().take(max_status_rows).collect()
+    } else {
+        status_lines
+    };
+    let status_rows = status_lines.len().max(1) as u16;
+    let extra = status_rows.saturating_sub(1);
+    let mut c = Canvas {
+        buf,
+        w,
+        t,
+        bottom: h.saturating_sub(6 + extra),
+    };
     c.hline(0, "╔", "═", "╗");
     c.sides(1);
     let left = format!("▓▓ SECOPS-CLI {}", short_version());
@@ -389,31 +415,23 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
         Overlay::SaveFiles => draw_save_files(&mut c, h, app),
         _ => draw_screen(&mut c, h, app),
     }
-    for y in 3..h - 6 {
+    for y in 3..c.bottom {
         let left = c.buf[(0, y)].symbol().to_string();
         if left != "║" && left != "╠" && left != "╟" {
             c.sides(y);
         }
     }
 
-    let status_style = match app.status_kind {
-        StatusKind::Info => t.value,
-        StatusKind::Loading => t.loading,
-        StatusKind::Error => t.error,
-    };
-    let status = match app.status_kind {
-        StatusKind::Loading => format!("LOADING: {}  (ESC cancels)", app.status),
-        StatusKind::Error => format!("ERROR: {}", app.status),
-        StatusKind::Info => app.status.clone(),
-    };
-    c.hline(h - 6, "╠", "═", "╣");
-    c.text(h - 5, &status, status_style);
+    c.hline(c.bottom, "╠", "═", "╣");
+    for (i, line) in status_lines.iter().enumerate() {
+        c.text(c.bottom + 1 + i as u16, line, status_style);
+    }
     draw_key_row(&mut c, h - 4, &action_keys(app));
     let rows = function_key_rows(app);
     draw_key_row(&mut c, h - 3, rows[0]);
     draw_key_row(&mut c, h - 2, rows[1]);
     c.hline(h - 1, "╚", "═", "╝");
-    app.page_rows = h.saturating_sub(16) as usize;
+    app.page_rows = h.saturating_sub(16 + extra) as usize;
 }
 
 fn panel_width(w: u16) -> usize {
@@ -464,11 +482,11 @@ pub fn wrap_lines(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-fn draw_text_panel(c: &mut Canvas, h: u16, title: &str, text: &str, scroll: usize) {
+fn draw_text_panel(c: &mut Canvas, _h: u16, title: &str, text: &str, scroll: usize) {
     c.text(3, title, c.t.label);
     let lines = wrap_lines(text, panel_width(c.w));
     let first = 4;
-    let last = h.saturating_sub(7);
+    let last = c.bottom.saturating_sub(1);
     for (i, y) in (first..=last).enumerate() {
         if let Some(line) = lines.get(scroll + i) {
             c.text(y, line, c.t.value);
@@ -486,11 +504,11 @@ fn draw_banner(c: &mut Canvas, y: u16, text: &str, style: Style) -> u16 {
     y + lines.len() as u16
 }
 
-fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
+fn draw_guides(c: &mut Canvas, _h: u16, app: &App) {
     c.text(3, "GUIDE LIBRARY", c.t.label);
     for (i, guide) in GUIDES.iter().enumerate() {
         let y = 4 + i as u16;
-        if y >= h - 6 {
+        if y >= c.bottom {
             break;
         }
         let style = if i == app.guide_sel {
@@ -504,12 +522,12 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
         }
         put(c.buf, 2, y, guide.title, style, c.w - 4);
     }
-    for y in (4 + GUIDES.len() as u16)..(h - 6) {
+    for y in (4 + GUIDES.len() as u16)..c.bottom {
         c.sides(y);
     }
 }
 
-fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
+fn draw_confirm(c: &mut Canvas, _h: u16, app: &App) {
     let Some(confirm) = &app.confirm else {
         return;
     };
@@ -522,13 +540,13 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     let start = app.confirm_scroll.min(lines.len().saturating_sub(1));
     let mut y = 5;
     for line in lines.iter().skip(start) {
-        if y >= h - 9 {
+        if y >= c.bottom.saturating_sub(3) {
             break;
         }
         c.text(y, line, c.t.value);
         y += 1;
     }
-    while y < h - 8 {
+    while y < c.bottom.saturating_sub(2) {
         c.sides(y);
         y += 1;
     }
@@ -537,9 +555,9 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     } else {
         "[No]    Yes"
     };
-    c.field(h - 8, "CONFIRM", choice);
+    c.field(c.bottom.saturating_sub(2), "CONFIRM", choice);
     c.text(
-        h - 7,
+        c.bottom.saturating_sub(1),
         "Default is No. Y or ENTER on Yes confirms. ESC cancels.",
         c.t.label,
     );
@@ -561,7 +579,7 @@ fn draw_screen(c: &mut Canvas, h: u16, app: &App) {
     }
 }
 
-fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
+fn draw_dashboard(c: &mut Canvas, _h: u16, app: &App) {
     c.field(3, "MALURL", app.service_state("malurl"));
     c.field(4, "MSIN", app.service_state("msin"));
     c.field(5, "SIA", app.service_state("sia"));
@@ -606,7 +624,7 @@ fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
     }
     c.field(row + 2, "MISP", &load_line(&app.dashboard_misp));
     c.field(row + 3, "PHISHING", &load_line(&app.dashboard_phishing));
-    for y in (row + 4)..h - 6 {
+    for y in (row + 4)..c.bottom {
         c.sides(y);
     }
 }
@@ -744,7 +762,7 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
     draw_list(c, h, y + 4 + extra, &rows, app.sel, "MSINS");
 }
 
-fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
+fn draw_msin_detail(c: &mut Canvas, _h: u16, app: &App) {
     let Some(detail) = &app.msin_detail else {
         c.text(3, "No MSIN detail loaded.", c.t.base);
         return;
@@ -778,7 +796,7 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
     let start = app.detail_scroll.min(fields.len().saturating_sub(1));
     for (i, key) in fields.iter().enumerate().skip(start) {
         let y = 3 + (i - start) as u16;
-        if y >= h - 6 {
+        if y >= c.bottom {
             break;
         }
         c.field_wide(
@@ -855,14 +873,14 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
     draw_list(c, h, y + 4 + extra, &rows, app.sel, "ALERTS");
 }
 
-fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
+fn draw_sia_detail(c: &mut Canvas, _h: u16, app: &App) {
     let Some(detail) = &app.sia_detail else {
         c.text(3, "No SIA detail loaded.", c.t.base);
         return;
     };
     let lines = crate::sia_format::sia_detail_lines(detail, panel_width(c.w));
     let start = app.detail_scroll.min(lines.len().saturating_sub(1));
-    for (i, y) in (3..h - 6).enumerate() {
+    for (i, y) in (3..c.bottom).enumerate() {
         if let Some(line) = lines.get(start + i) {
             c.text(y, line, c.t.value);
         } else {
@@ -871,14 +889,23 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
     }
 }
 
-fn draw_save_files(c: &mut Canvas, h: u16, app: &App) {
+fn draw_save_files(c: &mut Canvas, _h: u16, app: &App) {
     c.text(3, "SAVE PRESENTED FILES", c.t.label);
     let note = "This writes the file metadata returned for this alert. It does not download the original leak file. The saved file contains sensitive alert data.";
     let mut y = draw_banner(c, 4, note, c.t.base);
     y += 1;
-    if y < h - 6 {
-        c.field_wide(y, "PATH", &app.sia_save_path);
+    let path_lines = wrap_labelled_path(&app.sia_save_path, panel_width(c.w));
+    for line in path_lines {
+        if y >= c.bottom {
+            break;
+        }
+        c.text(y, &line, c.t.value);
+        y += 1;
     }
+}
+
+fn wrap_labelled_path(path: &str, width: usize) -> Vec<String> {
+    crate::sia_format::wrap_labelled("PATH", path, width)
 }
 
 fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
@@ -935,7 +962,7 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     let rows = app.takedowns.clone();
     draw_list(c, h, y + 7 + extra, &rows, app.sel, "LOCAL");
     if !app.phishing_result.is_empty() {
-        c.text(h - 7, &app.phishing_result, c.t.value);
+        c.text(c.bottom.saturating_sub(1), &app.phishing_result, c.t.value);
     }
 }
 
@@ -1031,13 +1058,13 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
     draw_list(c, h, y + 8 + extra, &rows, app.sel, "RESULTS");
 }
 
-fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
+fn draw_json_detail(c: &mut Canvas, _h: u16, title: &str, value: Option<&serde_json::Value>) {
     c.text(3, title, c.t.label);
     let text = value
         .map(crate::gui::api::json_text)
         .unwrap_or_else(|| "not loaded".into());
     let lines: Vec<&str> = text.lines().collect();
-    for (i, y) in (4..h - 6).enumerate() {
+    for (i, y) in (4..c.bottom).enumerate() {
         if let Some(line) = lines.get(i) {
             c.text(y, line, c.t.value);
         } else {
@@ -1046,7 +1073,7 @@ fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_js
     }
 }
 
-fn draw_config(c: &mut Canvas, h: u16, app: &App) {
+fn draw_config(c: &mut Canvas, _h: u16, app: &App) {
     let labels = [
         "PORTAL KEY",
         "MISP URL",
@@ -1105,7 +1132,7 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
         Some(11),
     );
     let start = if extra == 0 { 11 } else { 12 };
-    for y in start..h - 6 {
+    for y in start..c.bottom {
         c.sides(y);
     }
 }
@@ -1162,10 +1189,10 @@ fn draw_field_error_on(
     }
 }
 
-fn draw_list(c: &mut Canvas, h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
+fn draw_list(c: &mut Canvas, _h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
     c.text(top, &format!("{title} ({})", rows.len()), c.t.label);
     let first = top + 1;
-    let last = h.saturating_sub(7);
+    let last = c.bottom.saturating_sub(1);
     if first > last {
         return;
     }
@@ -2124,6 +2151,96 @@ mod tests {
     #[test]
     fn sia_detail_is_readable_at_120x30() {
         check_sia_detail_readable(120, 30);
+    }
+
+    fn compact_screen(b: &Buffer) -> String {
+        all_text(b)
+            .chars()
+            .filter(|ch| {
+                !ch.is_whitespace()
+                    && *ch != '║'
+                    && *ch != '═'
+                    && *ch != '╔'
+                    && *ch != '╗'
+                    && *ch != '╚'
+                    && *ch != '╝'
+                    && *ch != '╠'
+                    && *ch != '╣'
+            })
+            .collect()
+    }
+
+    #[test]
+    fn save_files_prompt_and_confirmation_show_the_full_path() {
+        let path = "/Users/analyst/Library/Application Support/secops-cli/sia-3261d8b7-70c6-43d4-9d6d-7665f15a1fe7-files.json";
+        let mut app = app();
+        app.screen = Screen::SiaDetail;
+        app.sia_detail = Some(sia_detail_fixture());
+        app.overlay = Overlay::SaveFiles;
+        app.sia_save_path = path.into();
+        app.info("Save the file metadata presented on this alert. This is not the original leak file. Edit the path, then ENTER. ESC cancels.");
+        let b = render_to(&mut app, 80, 24);
+        let compact = compact_screen(&b);
+        assert!(
+            compact.contains(
+                &path
+                    .chars()
+                    .filter(|ch| !ch.is_whitespace())
+                    .collect::<String>()
+            ),
+            "save prompt clipped the path:\n{}",
+            all_text(&b)
+        );
+        assert!(
+            joined_words(&b).contains("does not download the original leak file"),
+            "{}",
+            all_text(&b)
+        );
+        assert!(
+            joined_words(&b).contains("sensitive alert data"),
+            "{}",
+            all_text(&b)
+        );
+
+        app.overlay = Overlay::None;
+        app.info(format!(
+            "Saved presented file metadata to {path}. This is not the original leak file. The saved file contains sensitive alert data."
+        ));
+        let b = render_to(&mut app, 80, 24);
+        let compact = compact_screen(&b);
+        assert!(
+            compact.contains(
+                &path
+                    .chars()
+                    .filter(|ch| !ch.is_whitespace())
+                    .collect::<String>()
+            ),
+            "save confirmation clipped the path:\n{}",
+            all_text(&b)
+        );
+        assert!(
+            joined_words(&b).contains("not the original leak file"),
+            "{}",
+            all_text(&b)
+        );
+        assert!(
+            joined_words(&b).contains("sensitive alert data"),
+            "{}",
+            all_text(&b)
+        );
+
+        let b = render_to(&mut app, 120, 30);
+        let compact = compact_screen(&b);
+        assert!(
+            compact.contains(
+                &path
+                    .chars()
+                    .filter(|ch| !ch.is_whitespace())
+                    .collect::<String>()
+            ),
+            "wide confirmation clipped the path:\n{}",
+            all_text(&b)
+        );
     }
 
     #[test]

@@ -143,7 +143,7 @@ fn file_table(items: &[Value], width: usize) -> Vec<String> {
             })
             .collect();
     }
-    let mut lines = vec![FILE_COLUMNS.join(" | ")];
+    let mut lines = wrap_text(&FILE_COLUMNS.join(" | "), width);
     for item in items {
         let row = FILE_COLUMNS
             .iter()
@@ -506,6 +506,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn files_header_wraps_when_narrower_than_the_column_table() {
+        let text = format_sia_detail(&fixture(), 40);
+        let header = "fileNameSanitised | source | sha256 | size | downloaded";
+        assert!(header.chars().count() > 40);
+        for line in text.lines() {
+            assert!(line.chars().count() <= 40, "line wider than 40: {line}");
+        }
+        let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+        assert!(
+            compact.contains("fileNameSanitised|source|sha256|size|downloaded"),
+            "{text}"
+        );
     }
 
     #[test]
