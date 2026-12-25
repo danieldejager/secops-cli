@@ -221,6 +221,33 @@ fn msin_get_sends_msin_id() {
 }
 
 #[test]
+fn sia_list_rejects_bad_dates_before_request() {
+    let server = MockServer::start(|_| panic!("invalid dates must not call the server"));
+    let harness = Harness::new();
+    let env = [
+        ("SECOPS_PORTAL_API_KEY", "placeholder-portal-key"),
+        ("SECOPS_SIAS_BASE_URL", server.base_url.as_str()),
+    ];
+    let output = harness.run(
+        &[
+            "sia",
+            "list",
+            "--start-date",
+            "2026-02-02",
+            "--end-date",
+            "2026-01-01",
+        ],
+        &env,
+    );
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("startDate must not be after endDate"));
+    let output = harness.run(&["sia", "list", "--start-date", "2026-13-01"], &env);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("real calendar date"));
+    assert!(server.requests().is_empty());
+}
+
+#[test]
 fn sia_list_and_get_use_configured_base() {
     let alert_id = "546af863-1a22-4a68-a0ee-f96b05c776bf";
     let server = MockServer::start(move |req| {

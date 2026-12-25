@@ -395,7 +395,11 @@ fn apply_result(
             match result {
                 Ok(WriteOutcome::Sia204) => {
                     app.info("HTTP 204. Reloading from the server.");
-                    let _ = activity::record("sia", "actioned", "write", "204", None, &[]);
+                    let alert = match &kind {
+                        WriteKind::SiaAction { id, .. } => id.as_str(),
+                        _ => "write",
+                    };
+                    let _ = activity::record("sia", "actioned", alert, "204", None, &[]);
                     start_sia_reload(app, tx);
                 }
                 Ok(WriteOutcome::Sia207 { missing }) => {
@@ -525,6 +529,7 @@ fn apply_json(app: &mut App, kind: FetchKind, value: Value) {
         }
         FetchKind::MsinGet { id } => {
             app.msin_detail = Some(value);
+            app.detail_scroll = 0;
             app.screen = Screen::MsinDetail;
             app.info(format!("MSIN {id}"));
             let _ = activity::record("msin", "get", &id, "ok", None, &[]);
@@ -695,6 +700,11 @@ fn start_sia_reload(app: &mut App, tx: &mpsc::Sender<WorkResult>) {
 fn do_export(app: &App, json: bool, include_cred: bool) -> Result<std::path::PathBuf> {
     match app.screen {
         Screen::Malurl => {
+            if !app.malurl_load.loaded {
+                return Err(crate::error::Error::Invalid(
+                    "No feed has been loaded.".into(),
+                ));
+            }
             if json {
                 let value = if app.malurl_type == "txt" {
                     Value::Array(

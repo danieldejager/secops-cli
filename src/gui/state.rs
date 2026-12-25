@@ -178,6 +178,8 @@ pub struct App {
     pub field: usize,
     pub editing: bool,
     pub sel: usize,
+    pub detail_scroll: usize,
+    pub confirm_scroll: usize,
 
     pub malurl_days: u8,
     pub malurl_type: String,
@@ -255,6 +257,8 @@ impl App {
             field: 0,
             editing: false,
             sel: 0,
+            detail_scroll: 0,
+            confirm_scroll: 0,
             malurl_days: 1,
             malurl_type: "txt".into(),
             malurl_lines: Vec::new(),
@@ -569,6 +573,10 @@ impl App {
         }
         if self.editing {
             self.editing = false;
+            if self.screen == Screen::Config {
+                crate::sanitize::clear_secret(&mut self.config_values[self.field]);
+                self.refresh_config_labels();
+            }
             self.info("Edit cancelled.");
             return Action::None;
         }
@@ -784,6 +792,14 @@ impl App {
                 }
                 Action::None
             }
+            KeyCode::Down => {
+                self.confirm_scroll = self.confirm_scroll.saturating_add(1);
+                Action::None
+            }
+            KeyCode::Up => {
+                self.confirm_scroll = self.confirm_scroll.saturating_sub(1);
+                Action::None
+            }
             KeyCode::Char('y') | KeyCode::Char('Y') => self.accept_confirm(),
             KeyCode::Enter => {
                 if self.confirm.as_ref().is_some_and(|c| c.yes_selected) {
@@ -816,6 +832,7 @@ impl App {
         extra: &str,
         write: WriteKind,
     ) {
+        self.confirm_scroll = 0;
         self.confirm = Some(ConfirmState {
             service: service.into(),
             target: target.into(),
@@ -892,6 +909,10 @@ impl App {
     }
 
     fn begin_export(&mut self) -> Action {
+        if self.screen == Screen::Malurl && !self.malurl_load.loaded {
+            self.error("No feed has been loaded.");
+            return Action::None;
+        }
         self.overlay = Overlay::Export;
         self.phishing_preview.clear();
         self.info("Export: C writes CSV, J writes JSON, ESC cancels");
@@ -921,8 +942,23 @@ impl App {
             return self.edit_malurl(k);
         }
         match k.code {
-            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 2,
-            KeyCode::BackTab | KeyCode::Up => {
+            KeyCode::Tab => self.field = (self.field + 1) % 2,
+            KeyCode::BackTab => {
+                self.field = if self.field == 0 { 1 } else { self.field - 1 };
+            }
+            KeyCode::Down
+            | KeyCode::Up
+            | KeyCode::PageDown
+            | KeyCode::PageUp
+            | KeyCode::Home
+            | KeyCode::End
+                if !self.visible_malurl().is_empty() =>
+            {
+                let n = self.visible_malurl().len();
+                self.sel = move_sel(self.sel, n, self.page_rows, k.code);
+            }
+            KeyCode::Down => self.field = (self.field + 1) % 2,
+            KeyCode::Up => {
                 self.field = if self.field == 0 { 1 } else { self.field - 1 };
             }
             KeyCode::Left | KeyCode::Right | KeyCode::Enter
@@ -1564,8 +1600,8 @@ impl App {
             return self.type_into_misp(k);
         }
         match k.code {
-            KeyCode::Tab => self.field = (self.field + 1) % 8,
-            KeyCode::BackTab => self.field = if self.field == 0 { 7 } else { self.field - 1 },
+            KeyCode::Tab => self.field = (self.field + 1) % 9,
+            KeyCode::BackTab => self.field = if self.field == 0 { 8 } else { self.field - 1 },
             KeyCode::Left | KeyCode::Right if self.field == 0 => {
                 self.misp_mode = if k.code == KeyCode::Left {
                     if self.misp_mode == 0 {
@@ -1622,6 +1658,7 @@ impl App {
             5 => edit_string(&mut self.misp_search.tags, k, &mut self.editing),
             6 => edit_string(&mut self.misp_search.last, k, &mut self.editing),
             7 => edit_string(&mut self.misp_search.page, k, &mut self.editing),
+            8 => edit_string(&mut self.misp_search.limit, k, &mut self.editing),
             _ => self.editing = false,
         }
         Action::None
@@ -1766,6 +1803,26 @@ impl App {
 
     fn key_detail_common(&mut self, code: KeyCode) -> Action {
         match code {
+            KeyCode::Down => {
+                self.detail_scroll = self.detail_scroll.saturating_add(1);
+                Action::None
+            }
+            KeyCode::Up => {
+                self.detail_scroll = self.detail_scroll.saturating_sub(1);
+                Action::None
+            }
+            KeyCode::PageDown => {
+                self.detail_scroll = self.detail_scroll.saturating_add(self.page_rows.max(1));
+                Action::None
+            }
+            KeyCode::PageUp => {
+                self.detail_scroll = self.detail_scroll.saturating_sub(self.page_rows.max(1));
+                Action::None
+            }
+            KeyCode::Home => {
+                self.detail_scroll = 0;
+                Action::None
+            }
             KeyCode::Char('e') | KeyCode::Char('E') => self.begin_export(),
             KeyCode::Char('c') | KeyCode::Char('C') => {
                 let value = if self.screen == Screen::MsinDetail {
@@ -2156,7 +2213,7 @@ mod tests {
         app.screen = Screen::Misp;
         app.field = 0;
         app.on_key(key(KeyCode::BackTab));
-        assert_eq!(app.field, 7);
+        assert_eq!(app.field, 8);
         app.on_key(key(KeyCode::Tab));
         assert_eq!(app.field, 0);
 
@@ -2193,6 +2250,40 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_a_secret_edit_keeps_the_secret_masked() {
+        let mut app = App::new(test_config());
+        app.screen = Screen::Config;
+        app.field = 0;
+        app.refresh_config_labels();
+        app.on_key(key(KeyCode::Enter));
+        for ch in "dummy".chars() {
+            app.on_key(key(KeyCode::Char(ch)));
+        }
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.editing);
+        assert!(!app.config_values[0].contains("dummy"));
+        assert!(
+            app.config_values[0].contains("hidden") || app.config_values[0].contains("missing")
+        );
+    }
+
+    #[test]
+    fn down_moves_the_malurl_list_after_a_feed_is_loaded() {
+        let mut app = App::new(test_config());
+        app.screen = Screen::Malurl;
+        app.malurl_load.loaded = true;
+        app.malurl_lines = vec![
+            "https://one.example.test/a".into(),
+            "https://two.example.test/b".into(),
+        ];
+        app.field = 0;
+        app.sel = 0;
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.sel, 1);
+        assert_eq!(app.field, 0);
+    }
+
+    #[test]
     fn rejects_invalid_malurl_and_msin_and_sia_inputs() {
         let mut app = App::new(test_config());
         app.malurl_days = 3;
@@ -2202,6 +2293,9 @@ mod tests {
         assert!(app.msin_query.validate().is_err());
         app.sia_query.start_date = "2026-02-02".into();
         app.sia_query.end_date = "2026-01-01".into();
+        assert!(app.sia_query.validate().is_err());
+        app.sia_query.start_date = "2026-13-01".into();
+        app.sia_query.end_date.clear();
         assert!(app.sia_query.validate().is_err());
         assert!(crate::validate::validate_uuid("not-a-uuid", "alertId").is_err());
         assert!(crate::validate::validate_msin_id("short").is_err());

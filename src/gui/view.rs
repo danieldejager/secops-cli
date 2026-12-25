@@ -137,6 +137,27 @@ impl Canvas<'_> {
         let x = put(self.buf, 2, y, &format!("{label:<12}: "), label_style, 14);
         put(self.buf, x, y, value, style, self.w.saturating_sub(1 + x));
     }
+
+    fn field_wide(&mut self, y: u16, label: &str, value: &str) {
+        self.sides(y);
+        let width = 28_u16.min(self.w.saturating_sub(6));
+        let x = put(
+            self.buf,
+            2,
+            y,
+            &format!("{label:<width$}: ", width = width as usize),
+            self.t.label,
+            width + 2,
+        );
+        put(
+            self.buf,
+            x,
+            y,
+            value,
+            self.t.value,
+            self.w.saturating_sub(1 + x),
+        );
+    }
 }
 
 pub fn fit(s: &str, max: usize) -> String {
@@ -481,11 +502,13 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     };
     c.field(3, "SERVICE", &confirm.service);
     c.field(4, "TARGET", &confirm.target);
-    c.text(5, &confirm.extra, c.t.label);
-    c.text(6, "REQUEST BODY", c.t.label);
-    let lines: Vec<&str> = confirm.body.lines().collect();
-    let mut y = 7;
-    for line in lines {
+    let width = panel_width(c.w);
+    let mut lines = wrap_lines(&confirm.extra, width);
+    lines.push("REQUEST BODY".into());
+    lines.extend(wrap_lines(&confirm.body, width));
+    let start = app.confirm_scroll.min(lines.len().saturating_sub(1));
+    let mut y = 5;
+    for line in lines.iter().skip(start) {
         if y >= h - 9 {
             break;
         }
@@ -541,27 +564,36 @@ fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
             .map(|(sev, n)| format!("{sev}:{n}"))
             .collect::<Vec<_>>()
             .join(" ");
-        c.field(
-            11,
-            "MSIN SEV",
-            &format!("{counts}  filter {}", app.msin_query.filter_label()),
-        );
+        c.field(11, "MSIN SEV", &counts);
+        let filter = format!("filter {}", app.msin_query.filter_label());
+        for (i, line) in wrap_lines(&filter, panel_width(c.w)).iter().enumerate() {
+            c.text(12 + i as u16, line, c.t.value);
+        }
     } else {
         c.field(11, "MSIN SEV", "not loaded");
     }
-    c.field(12, "SIA", &load_line(&app.dashboard_sia));
+    let mut row = 12;
+    if !app.msin_sev_counts.is_empty() {
+        row = 12
+            + wrap_lines(
+                &format!("filter {}", app.msin_query.filter_label()),
+                panel_width(c.w),
+            )
+            .len() as u16;
+    }
+    c.field(row, "SIA", &load_line(&app.dashboard_sia));
     if let Some(n) = app.sia_not_actioned {
         c.field(
-            13,
+            row + 1,
             "SIA OPEN",
             &format!("{n} not actioned, filter {}", app.sia_query.filter_label()),
         );
     } else {
-        c.field(13, "SIA OPEN", "not loaded");
+        c.field(row + 1, "SIA OPEN", "not loaded");
     }
-    c.field(14, "MISP", &load_line(&app.dashboard_misp));
-    c.field(15, "PHISHING", &load_line(&app.dashboard_phishing));
-    for y in 16..h - 6 {
+    c.field(row + 2, "MISP", &load_line(&app.dashboard_misp));
+    c.field(row + 3, "PHISHING", &load_line(&app.dashboard_phishing));
+    for y in (row + 4)..h - 6 {
         c.sides(y);
     }
 }
@@ -731,12 +763,13 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
         "detected_age",
         "observed_datetime",
     ];
-    for (i, key) in fields.iter().enumerate() {
-        let y = 3 + i as u16;
+    let start = app.detail_scroll.min(fields.len().saturating_sub(1));
+    for (i, key) in fields.iter().enumerate().skip(start) {
+        let y = 3 + (i - start) as u16;
         if y >= h - 6 {
             break;
         }
-        c.field(
+        c.field_wide(
             y,
             &key.to_ascii_uppercase(),
             &crate::gui::api::field_or_missing(detail, key),
@@ -754,11 +787,11 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         .iter()
         .map(|row| {
             format!(
-                "{}  {}  ticket {}  actioned {}",
-                crate::gui::api::field_or_missing(row, "id"),
-                crate::gui::api::field_or_missing(row, "dateSent"),
+                "actioned {}  ticket {}  {}  {}",
+                crate::gui::api::field_or_missing(row, "actioned"),
                 crate::gui::api::field_or_missing(row, "ticketNumber"),
-                crate::gui::api::field_or_missing(row, "actioned")
+                crate::gui::api::field_or_missing(row, "dateSent"),
+                crate::gui::api::field_or_missing(row, "id")
             )
         })
         .collect();
@@ -972,7 +1005,13 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
     c.field_mark(y + 4 + extra, "TAGS", &app.misp_search.tags, app.field == 5);
     c.field_mark(y + 5 + extra, "LAST", &app.misp_search.last, app.field == 6);
     c.field_mark(y + 6 + extra, "PAGE", &app.misp_search.page, app.field == 7);
-    draw_list(c, h, y + 7 + extra, &rows, app.sel, "RESULTS");
+    c.field_mark(
+        y + 7 + extra,
+        "LIMIT",
+        &app.misp_search.limit,
+        app.field == 8,
+    );
+    draw_list(c, h, y + 8 + extra, &rows, app.sel, "RESULTS");
 }
 
 fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
@@ -1767,16 +1806,107 @@ mod tests {
     }
 
     #[test]
+    fn msin_detail_labels_and_scroll() {
+        let mut app = app();
+        app.screen = Screen::MsinDetail;
+        app.msin_detail = Some(serde_json::json!({
+            "id": "abcdEFGH1234_-xyz7890",
+            "endpoint_hostname": "host01.example.test",
+            "exposure_taxonomy": "tax",
+            "source_documentation": "doc",
+            "endpoint_country": "AU",
+            "endpoint_region": "QLD",
+            "observed_datetime": "2026-01-02 00:00:00+1000"
+        }));
+        let b = render_to(&mut app, 80, 24);
+        let text = all_text(&b);
+        assert!(text.contains("ENDPOINT_HOSTNAME"), "{text}");
+        assert!(text.contains("host01.example.test"), "{text}");
+        assert!(!text.contains("ENDPOINT_HOSTNhost"), "{text}");
+        assert!(
+            !text.contains("observed_datetime") && !text.contains("OBSERVED_DATETIME"),
+            "{text}"
+        );
+        app.detail_scroll = 20;
+        let b = render_to(&mut app, 80, 24);
+        assert!(
+            all_text(&b).contains("OBSERVED_DATETIME"),
+            "{}",
+            all_text(&b)
+        );
+    }
+
+    #[test]
+    fn sia_row_shows_actioned_at_80_columns() {
+        let mut app = app();
+        app.screen = Screen::Sia;
+        app.sia_load.loaded = true;
+        app.sia_rows = vec![serde_json::json!({
+            "id": "546af863-1a22-4a68-a0ee-f96b05c776bf",
+            "dateSent": "2026-01-02T00:00:00.000Z",
+            "ticketNumber": 52047,
+            "actioned": false
+        })];
+        let b = render_to(&mut app, 80, 24);
+        let row = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|line| line.contains("52047"))
+            .expect("sia row");
+        assert!(row.contains("actioned false"), "{row}");
+    }
+
+    #[test]
+    fn dashboard_shows_the_full_msin_severity_filter() {
+        let mut app = app();
+        app.msin_sev_counts = vec![("high".into(), 1)];
+        let b = render_to(&mut app, 100, 30);
+        let text = joined_words(&b);
+        assert!(text.contains("severity=low,medium,high,critical"), "{text}");
+    }
+
+    #[test]
+    fn bulk_confirm_shows_ids_and_closing_brackets() {
+        let mut app = app();
+        app.screen = Screen::Sia;
+        app.overlay = Overlay::Confirm;
+        app.confirm = Some(crate::gui::state::ConfirmState {
+            service: "Sensitive Information Alerts".into(),
+            target: "4 alerts".into(),
+            body: "{\n  \"actioned\": [\n    {\"id\": \"1\"},\n    {\"id\": \"2\"},\n    {\"id\": \"3\"},\n    {\"id\": \"4\"}\n  ]\n}".into(),
+            extra: "Bulk change of 4 alerts. The guide does not expand object fields. This tool uses id and actioned, the same assumption as the CLI. Ids: one, two, three, four".into(),
+            yes_selected: false,
+            write: crate::gui::state::WriteKind::SiaBulk {
+                body: serde_json::json!({}),
+            },
+        });
+        let b = render_to(&mut app, 100, 30);
+        let text = all_text(&b);
+        assert!(text.contains("Ids:"), "{text}");
+        assert!(text.contains("four") || text.contains('}'), "{text}");
+        app.confirm_scroll = 8;
+        let b = render_to(&mut app, 100, 30);
+        assert!(all_text(&b).contains('}'), "{}", all_text(&b));
+    }
+
+    #[test]
     fn misp_version_row_shows_version_fields() {
         let mut app = app();
         app.screen = Screen::Misp;
         app.misp_mode = 0;
         app.misp_load.loaded = true;
-        app.misp_rows = vec![serde_json::json!({"version":"2.4.222","perm_sync":true})];
+        app.misp_rows = vec![serde_json::json!({
+            "filter_sightings": false,
+            "perm_sync": true,
+            "version": "2.4.222"
+        })];
         let b = render_to(&mut app, 80, 24);
         let text = all_text(&b);
         assert!(text.contains("version 2.4.222"), "{text}");
-        assert!(text.contains("perm_sync true"), "{text}");
+        let row = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|line| line.contains("2.4.222"))
+            .expect("version row");
+        assert!(row.contains("version 2.4.222"), "{row}");
         let row = (0..24)
             .map(|y| row_text(&b, y))
             .find(|line| line.contains("2.4.222"))

@@ -4,7 +4,7 @@ use crate::confirm::require_write_confirmation;
 use crate::error::{Error, Result};
 use crate::http::{expect_success, join_url, parse_json, with_query, PortalClient};
 use crate::output::{as_object_list, csv_from_objects, field, print_json, print_kv};
-use crate::validate::{validate_date, validate_uuid};
+use crate::validate::{validate_date_range, validate_uuid};
 use serde_json::{json, Value};
 use std::fs;
 
@@ -34,12 +34,11 @@ fn list(args: SiaListArgs, config: &Config, json_out: bool) -> Result<()> {
     if let Some(is_actioned) = args.is_actioned {
         pairs.push(("isActioned".to_string(), is_actioned.to_string()));
     }
+    validate_date_range(args.start_date.as_deref(), args.end_date.as_deref())?;
     if let Some(start) = args.start_date {
-        validate_date(&start, "startDate")?;
         pairs.push(("startDate".to_string(), start));
     }
     if let Some(end) = args.end_date {
-        validate_date(&end, "endDate")?;
         pairs.push(("endDate".to_string(), end));
     }
     if let Some(sort) = args.sort {

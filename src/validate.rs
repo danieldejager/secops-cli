@@ -62,10 +62,27 @@ pub fn validate_date(value: &str, label: &str) -> Result<()> {
                 c.is_ascii_digit()
             }
         });
-    if valid {
-        Ok(())
-    } else {
-        Err(Error::Invalid(format!("{label} must use YYYY-MM-DD")))
+    if !valid {
+        return Err(Error::Invalid(format!("{label} must use YYYY-MM-DD")));
+    }
+    let year: i32 = value[0..4].parse().unwrap_or(0);
+    let month: u32 = value[5..7].parse().unwrap_or(0);
+    let day: u32 = value[8..10].parse().unwrap_or(0);
+    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+        return Err(Error::Invalid(format!(
+            "{label} must be a real calendar date"
+        )));
+    }
+    Ok(())
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => 0,
     }
 }
 

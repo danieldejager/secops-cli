@@ -484,9 +484,11 @@ pub fn misp_version_line(row: &Value) -> String {
     let Some(object) = row.as_object() else {
         return row.to_string();
     };
-    object
-        .iter()
-        .map(|(key, value)| {
+    let mut keys: Vec<&String> = object.keys().collect();
+    keys.sort_by_key(|key| if key.as_str() == "version" { 0 } else { 1 });
+    keys.into_iter()
+        .map(|key| {
+            let value = &object[key];
             let text = match value {
                 Value::String(text) => text.clone(),
                 Value::Null => "not provided".into(),
