@@ -143,71 +143,47 @@ pub fn fit(s: &str, max: usize) -> String {
     }
 }
 
-fn key_bar(app: &App) -> Vec<(&'static str, &'static str)> {
-    if app.overlay == Overlay::Confirm {
-        return vec![("Y", "Yes"), ("N/ESC", "No"), ("LEFT/RIGHT", "Choice")];
+fn function_key_rows(app: &App) -> [&'static [(&'static str, &'static str)]; 2] {
+    let first: &'static [(&'static str, &'static str)] = &[
+        ("F1", "Help"),
+        ("F2", "Dashboard"),
+        ("F3", "Malicious URLs"),
+        ("F4", "MSINs"),
+        ("F5", "SIAs"),
+    ];
+    let second_with_back: &'static [(&'static str, &'static str)] = &[
+        ("F6", "Phishing"),
+        ("F7", "MISP"),
+        ("F8", "Configuration"),
+        ("F9", "Activity"),
+        ("ESC", "Back"),
+    ];
+    let second_dashboard: &'static [(&'static str, &'static str)] = &[
+        ("F6", "Phishing"),
+        ("F7", "MISP"),
+        ("F8", "Configuration"),
+        ("F9", "Activity"),
+    ];
+    if app.screen == Screen::Dashboard && app.overlay == Overlay::None {
+        [first, second_dashboard]
+    } else {
+        [first, second_with_back]
     }
-    if app.overlay == Overlay::Export {
-        return vec![("C", "CSV"), ("J", "JSON"), ("ESC", "Cancel")];
-    }
-    if app.overlay == Overlay::Help
-        || app.overlay == Overlay::Guides
-        || app.overlay == Overlay::GuideView
-    {
-        return vec![
-            ("UP/DOWN", "Scroll"),
-            ("ENTER", "Guides"),
-            ("/", "Search"),
-            ("ESC", "Back"),
-        ];
-    }
-    match app.screen {
-        Screen::Dashboard => vec![("F1", "Help"), ("R", "Refresh"), ("Q", "Quit")],
-        Screen::Malurl => vec![
-            ("ENTER", "Load"),
-            ("/", "Filter"),
-            ("E", "Export"),
-            ("C", "Copy"),
-            ("R", "Refresh"),
-            ("Q", "Quit"),
-        ],
-        Screen::Msin => vec![
-            ("S", "Search"),
-            ("N/P", "Page"),
-            ("ENTER", "Detail"),
-            ("E", "Export"),
-            ("Q", "Quit"),
-        ],
-        Screen::Sia => vec![
-            ("S", "List"),
-            ("A/U", "Actioned"),
-            ("B", "Bulk"),
-            ("ENTER", "Detail"),
-            ("Q", "Quit"),
-        ],
-        Screen::Phishing => vec![
-            ("ENTER", "Preview"),
-            ("L", "Load"),
-            ("TAB", "Field"),
-            ("Q", "Quit"),
-        ],
-        Screen::Misp => vec![
-            ("ENTER", "Read"),
-            ("TAB", "Field"),
-            ("E", "Export"),
-            ("Q", "Quit"),
-        ],
-        Screen::Config => vec![("ENTER", "Edit"), ("TAB", "Field"), ("Q", "Quit")],
-        Screen::Activity => vec![("UP/DOWN", "Move"), ("R", "Reload"), ("Q", "Quit")],
-        Screen::MsinDetail | Screen::SiaDetail | Screen::MispDetail => {
-            vec![
-                ("ESC", "Back"),
-                ("E", "Export"),
-                ("C", "Copy"),
-                ("Q", "Quit"),
-            ]
-        }
-        Screen::Help => vec![("ENTER", "Guides"), ("ESC", "Back"), ("Q", "Quit")],
+}
+
+fn draw_key_row(c: &mut Canvas, y: u16, keys: &[(&str, &str)]) {
+    c.sides(y);
+    let mut x = 2;
+    for (k, label) in keys {
+        x = put(c.buf, x, y, k, c.t.key, c.w.saturating_sub(1 + x));
+        x = put(
+            c.buf,
+            x,
+            y,
+            &format!(" {label}  "),
+            c.t.base,
+            c.w.saturating_sub(1 + x),
+        );
     }
 }
 
@@ -284,21 +260,11 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
         StatusKind::Error => format!("ERROR: {}", app.status),
         StatusKind::Info => app.status.clone(),
     };
-    c.hline(h - 4, "╠", "═", "╣");
-    c.text(h - 3, &status, status_style);
-    c.sides(h - 2);
-    let mut x = 2;
-    for (k, label) in key_bar(app) {
-        x = put(c.buf, x, h - 2, k, t.key, w.saturating_sub(1 + x));
-        x = put(
-            c.buf,
-            x,
-            h - 2,
-            &format!(" {label}   "),
-            t.base,
-            w.saturating_sub(1 + x),
-        );
-    }
+    c.hline(h - 5, "╠", "═", "╣");
+    c.text(h - 4, &status, status_style);
+    let rows = function_key_rows(app);
+    draw_key_row(&mut c, h - 3, rows[0]);
+    draw_key_row(&mut c, h - 2, rows[1]);
     c.hline(h - 1, "╚", "═", "╝");
     app.page_rows = h.saturating_sub(16) as usize;
 }
@@ -355,7 +321,7 @@ fn draw_text_panel(c: &mut Canvas, h: u16, title: &str, text: &str, scroll: usiz
     c.text(3, title, c.t.label);
     let lines = wrap_lines(text, panel_width(c.w));
     let first = 4;
-    let last = h.saturating_sub(5);
+    let last = h.saturating_sub(6);
     for (i, y) in (first..=last).enumerate() {
         if let Some(line) = lines.get(scroll + i) {
             c.text(y, line, c.t.value);
@@ -377,7 +343,7 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
     c.text(3, "GUIDE LIBRARY", c.t.label);
     for (i, guide) in GUIDES.iter().enumerate() {
         let y = 5 + i as u16;
-        if y >= h - 4 {
+        if y >= h - 5 {
             break;
         }
         let style = if i == app.guide_sel {
@@ -391,7 +357,7 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
         }
         put(c.buf, 2, y, guide.title, style, c.w - 4);
     }
-    for y in (5 + GUIDES.len() as u16)..(h - 4) {
+    for y in (5 + GUIDES.len() as u16)..(h - 5) {
         c.sides(y);
     }
 }
@@ -407,13 +373,13 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     let lines: Vec<&str> = confirm.body.lines().collect();
     let mut y = 7;
     for line in lines {
-        if y >= h - 7 {
+        if y >= h - 8 {
             break;
         }
         c.text(y, line, c.t.value);
         y += 1;
     }
-    while y < h - 6 {
+    while y < h - 7 {
         c.sides(y);
         y += 1;
     }
@@ -422,9 +388,9 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     } else {
         "[No]    Yes"
     };
-    c.field(h - 6, "CONFIRM", choice);
+    c.field(h - 7, "CONFIRM", choice);
     c.text(
-        h - 5,
+        h - 6,
         "Default is No. Y or ENTER on Yes confirms. ESC cancels.",
         c.t.label,
     );
@@ -482,7 +448,7 @@ fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
     }
     c.field(14, "MISP", &load_line(&app.dashboard_misp));
     c.field(15, "PHISHING", &load_line(&app.dashboard_phishing));
-    for y in 16..h - 4 {
+    for y in 16..h - 5 {
         c.sides(y);
     }
 }
@@ -630,7 +596,7 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
     ];
     for (i, key) in fields.iter().enumerate() {
         let y = 3 + i as u16;
-        if y >= h - 4 {
+        if y >= h - 5 {
             break;
         }
         c.field(
@@ -643,15 +609,8 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
 
 fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
     let mut y = 3;
-    if app.service_state("sia") == "base URL missing" {
-        y = draw_banner(
-            c,
-            y,
-            "SIA base URL is missing. The guide gives no host. Open F8.",
-            c.t.error,
-        );
-    } else if app.service_state("sia") != "configured" {
-        y = draw_banner(c, y, "SIA is not configured. Open F8.", c.t.error);
+    if let Some(message) = app.sia_setup_message() {
+        y = draw_banner(c, y, &message, c.t.error);
     }
     let rows: Vec<String> = app
         .visible_sia()
@@ -718,7 +677,7 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
     ];
     for (i, key) in fields.iter().enumerate() {
         let y = 3 + i as u16;
-        if y >= h - 4 {
+        if y >= h - 5 {
             break;
         }
         c.field(
@@ -731,15 +690,8 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
 
 fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     let mut y = 3;
-    if app.service_state("phishing") == "base URL missing" {
-        y = draw_banner(
-            c,
-            y,
-            "Phishing base URL is missing. The guide gives no host. Open F8.",
-            c.t.error,
-        );
-    } else if app.service_state("phishing") != "configured" {
-        y = draw_banner(c, y, "Phishing is not configured. Open F8.", c.t.error);
+    if let Some(message) = app.phishing_setup_message() {
+        y = draw_banner(c, y, &message, c.t.error);
     }
     if app.takedowns.is_empty() {
         y = draw_banner(c, y, "No local submissions.", c.t.base);
@@ -766,7 +718,7 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     let rows = app.takedowns.clone();
     draw_list(c, h, y + 7, &rows, app.sel, "LOCAL");
     if !app.phishing_result.is_empty() {
-        c.text(h - 5, &app.phishing_result, c.t.value);
+        c.text(h - 6, &app.phishing_result, c.t.value);
     }
 }
 
@@ -836,7 +788,7 @@ fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_js
         .map(crate::gui::api::json_text)
         .unwrap_or_else(|| "not loaded".into());
     let lines: Vec<&str> = text.lines().collect();
-    for (i, y) in (4..h - 4).enumerate() {
+    for (i, y) in (4..h - 5).enumerate() {
         if let Some(line) = lines.get(i) {
             c.text(y, line, c.t.value);
         } else {
@@ -850,7 +802,7 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
         "PORTAL KEY",
         "MISP URL",
         "MISP KEY",
-        "PHISHING",
+        "PHISHING URL",
         "SIA URL",
         "MALURL",
         "MSIN URL",
@@ -884,7 +836,7 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
             c.w - 4,
         );
     }
-    for y in 12..h - 4 {
+    for y in 12..h - 5 {
         c.sides(y);
     }
 }
@@ -901,7 +853,7 @@ fn draw_activity(c: &mut Canvas, h: u16, app: &App) {
 fn draw_list(c: &mut Canvas, h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
     c.text(top, &format!("{title} ({})", rows.len()), c.t.label);
     let first = top + 1;
-    let last = h.saturating_sub(5);
+    let last = h.saturating_sub(6);
     if first > last {
         return;
     }
@@ -994,7 +946,7 @@ mod tests {
     }
 
     fn visible_help_words(source: &str, w: u16, h: u16) -> Vec<String> {
-        let rows = h.saturating_sub(5).saturating_sub(4) + 1;
+        let rows = h.saturating_sub(6).saturating_sub(4) + 1;
         wrap_lines(source, panel_width(w))
             .into_iter()
             .take(rows as usize)
@@ -1112,12 +1064,12 @@ mod tests {
             ),
             (
                 Screen::Sia,
-                "SIA base URL is missing. The guide gives no host. Open F8.",
+                "SIA base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as SIA URL and the key as PORTAL KEY.",
                 "No SIA list has been loaded.",
             ),
             (
                 Screen::Phishing,
-                "Phishing base URL is missing. The guide gives no host. Open F8.",
+                "Phishing base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as PHISHING URL and the key as PORTAL KEY.",
                 "No local submissions.",
             ),
             (
@@ -1211,5 +1163,101 @@ mod tests {
     #[test]
     fn help_and_guide_wrap_at_100x30() {
         check_help_wrap(100, 30);
+    }
+
+    fn check_function_keys(w: u16, h: u16, screen: Screen) {
+        let mut app = app();
+        app.screen = screen;
+        let b = render_to(&mut app, w, h);
+        let text = joined_words(&b);
+        for label in [
+            "F1 Help",
+            "F2 Dashboard",
+            "F3 Malicious URLs",
+            "F4 MSINs",
+            "F5 SIAs",
+            "F6 Phishing",
+            "F7 MISP",
+            "F8 Configuration",
+            "F9 Activity",
+        ] {
+            assert!(
+                text.contains(label),
+                "missing {label} at {w}x{h} on {:?}:\n{}",
+                screen,
+                all_text(&b)
+            );
+        }
+        let keys = format!("{}\n{}", row_text(&b, h - 3), row_text(&b, h - 2));
+        assert!(!keys.contains('~'), "function key text clipped:\n{keys}");
+        if screen == Screen::Dashboard {
+            assert!(
+                !row_text(&b, h - 2).contains("ESC Back"),
+                "dashboard should not show ESC Back:\n{}",
+                row_text(&b, h - 2)
+            );
+        } else {
+            assert!(
+                text.contains("ESC Back"),
+                "missing ESC Back on {:?}:\n{}",
+                screen,
+                all_text(&b)
+            );
+        }
+    }
+
+    #[test]
+    fn function_keys_listed_at_80x24() {
+        check_function_keys(80, 24, Screen::Dashboard);
+        check_function_keys(80, 24, Screen::Malurl);
+        check_function_keys(80, 24, Screen::Phishing);
+    }
+
+    #[test]
+    fn function_keys_listed_at_100x30() {
+        check_function_keys(100, 30, Screen::Dashboard);
+        check_function_keys(100, 30, Screen::Msin);
+        check_function_keys(100, 30, Screen::Config);
+    }
+
+    #[test]
+    fn phishing_and_sia_name_the_missing_portal_key() {
+        let mut key_missing = app();
+        key_missing.config.portal_api_key = None;
+        key_missing.config.phishing_base_url = Some("https://takedown.example.test/api".into());
+        key_missing.config.sias_base_url = Some("https://sias.example.test/api".into());
+        key_missing.screen = Screen::Phishing;
+        let b = render_to(&mut key_missing, 80, 24);
+        assert_intact(
+            &b,
+            "The portal API key is missing. Set it on F8 as PORTAL KEY.",
+        );
+        assert!(!all_text(&b).contains("placeholder-portal-key"));
+
+        key_missing.screen = Screen::Sia;
+        let b = render_to(&mut key_missing, 100, 30);
+        assert_intact(
+            &b,
+            "The portal API key is missing. Set it on F8 as PORTAL KEY.",
+        );
+
+        let mut both = empty_config_app();
+        both.screen = Screen::Phishing;
+        let b = render_to(&mut both, 80, 24);
+        assert_intact(&b, "Phishing base URL is missing");
+        assert_intact(&b, "portal API key is also missing");
+        assert_intact(&b, "PHISHING URL");
+        assert_intact(&b, "PORTAL KEY");
+
+        both.screen = Screen::Sia;
+        let b = render_to(&mut both, 80, 24);
+        assert_intact(&b, "SIA base URL is missing");
+        assert_intact(&b, "portal API key is also missing");
+
+        let mut config = app();
+        config.screen = Screen::Config;
+        let b = render_to(&mut config, 80, 24);
+        assert_intact(&b, "PHISHING URL");
+        assert!(!all_text(&b).contains("placeholder-portal-key"));
     }
 }

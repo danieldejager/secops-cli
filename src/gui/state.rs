@@ -157,6 +157,7 @@ pub struct ConfirmState {
 pub struct App {
     pub screen: Screen,
     pub previous: Screen,
+    pub came_from: Screen,
     pub overlay: Overlay,
     pub status: String,
     pub status_kind: StatusKind,
@@ -231,8 +232,9 @@ impl App {
         let mut app = Self {
             screen: Screen::Dashboard,
             previous: Screen::Dashboard,
+            came_from: Screen::Dashboard,
             overlay: Overlay::None,
-            status: "F1 help. F2 to F9 change screen. Q quits.".into(),
+            status: "Q quits. ESC goes back from other screens.".into(),
             status_kind: StatusKind::Info,
             page_rows: 8,
             config,
@@ -492,6 +494,9 @@ impl App {
             self.info("Help for this screen. ENTER opens the guide library.");
             return Action::None;
         }
+        if self.screen != screen {
+            self.came_from = self.screen;
+        }
         self.screen = screen;
         self.overlay = Overlay::None;
         self.editing = false;
@@ -540,11 +545,75 @@ impl App {
             Screen::Help => {
                 self.screen = self.previous;
             }
+            Screen::Dashboard => {
+                self.info("Dashboard");
+            }
             _ => {
-                self.info("ESC goes back one level.");
+                let back = if self.came_from == self.screen {
+                    Screen::Dashboard
+                } else {
+                    self.came_from
+                };
+                self.screen = back;
+                self.came_from = Screen::Dashboard;
+                self.info(format!("Back to {}.", back.title()));
             }
         }
         Action::None
+    }
+
+    pub fn portal_key_missing(&self) -> bool {
+        self.config
+            .portal_api_key
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+    }
+
+    pub fn phishing_setup_message(&self) -> Option<String> {
+        let url_missing = self
+            .config
+            .phishing_base_url
+            .as_deref()
+            .unwrap_or("")
+            .is_empty();
+        let key_missing = self.portal_key_missing();
+        match (url_missing, key_missing) {
+            (true, true) => Some(
+                "Phishing base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as PHISHING URL and the key as PORTAL KEY."
+                    .into(),
+            ),
+            (true, false) => Some(
+                "Phishing base URL is missing. The guide gives no host. Open F8.".into(),
+            ),
+            (false, true) => Some(
+                "The portal API key is missing. Set it on F8 as PORTAL KEY.".into(),
+            ),
+            (false, false) => None,
+        }
+    }
+
+    pub fn sia_setup_message(&self) -> Option<String> {
+        let url_missing = self
+            .config
+            .sias_base_url
+            .as_deref()
+            .unwrap_or("")
+            .is_empty();
+        let key_missing = self.portal_key_missing();
+        match (url_missing, key_missing) {
+            (true, true) => Some(
+                "SIA base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as SIA URL and the key as PORTAL KEY."
+                    .into(),
+            ),
+            (true, false) => {
+                Some("SIA base URL is missing. The guide gives no host. Open F8.".into())
+            }
+            (false, true) => Some(
+                "The portal API key is missing. Set it on F8 as PORTAL KEY.".into(),
+            ),
+            (false, false) => None,
+        }
     }
 
     fn key_help(&mut self, code: KeyCode) -> Action {
@@ -1838,6 +1907,49 @@ mod tests {
             assert!(!text.is_empty());
             app.on_key(key(KeyCode::Esc));
         }
+    }
+
+    #[test]
+    fn esc_goes_back_one_level_and_does_not_quit() {
+        let mut app = App::new(test_config());
+        assert_eq!(app.screen, Screen::Dashboard);
+        assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+        assert_eq!(app.screen, Screen::Dashboard);
+
+        app.on_key(key(KeyCode::F(3)));
+        assert_eq!(app.screen, Screen::Malurl);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Dashboard);
+
+        app.on_key(key(KeyCode::F(3)));
+        app.on_key(key(KeyCode::F(4)));
+        assert_eq!(app.screen, Screen::Msin);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Malurl);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Dashboard);
+
+        app.on_key(key(KeyCode::F(4)));
+        app.screen = Screen::MsinDetail;
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Msin);
+
+        app.on_key(key(KeyCode::F(1)));
+        assert_eq!(app.overlay, Overlay::Help);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.overlay, Overlay::None);
+        assert_eq!(app.screen, Screen::Msin);
+
+        app.editing = true;
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.editing);
+        assert_eq!(app.screen, Screen::Msin);
+
+        app.loading = true;
+        app.on_key(key(KeyCode::Esc));
+        assert!(!app.loading);
+        assert_eq!(app.screen, Screen::Msin);
+        assert_ne!(app.on_key(key(KeyCode::Esc)), Action::Quit);
     }
 
     #[test]
