@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const USER_AGENT: &str = "secops-cli/0.1.0";
+const USER_AGENT: &str = "secops-cli/1.0.0";
 const TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 

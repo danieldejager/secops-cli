@@ -1,6 +1,6 @@
 [package]
 name = "secops-cli"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Command line client for documented AusCert analyst services"
 license = "GPL-3.0-only"
