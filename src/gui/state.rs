@@ -1,4 +1,4 @@
-//! Pure UI state for `secops-cli gui`. Key events go in, state comes out.
+//! Pure UI state for `secops gui`. Key events go in, state comes out.
 //! Network work is returned as an Action so tests can run without a terminal.
 
 use super::api::{MispSearch, MsinQuery, PhishingDraft, SiaQuery};
@@ -74,6 +74,7 @@ pub enum Overlay {
     Export,
     ExportCred,
     Filter,
+    SaveFiles,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +86,7 @@ pub enum Action {
     Copy(String),
     Export { json: bool, include_cred: bool },
     SaveConfig,
+    SaveSiaFiles { path: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -206,6 +208,7 @@ pub struct App {
     pub sia_not_actioned: Option<usize>,
     pub sia_bulk_raw: String,
     pub sia_bulk_mode: bool,
+    pub sia_save_path: String,
 
     pub phishing: PhishingDraft,
     pub phishing_preview: String,
@@ -284,6 +287,7 @@ impl App {
             sia_not_actioned: None,
             sia_bulk_raw: String::new(),
             sia_bulk_mode: false,
+            sia_save_path: String::new(),
             phishing: PhishingDraft::new(),
             phishing_preview: String::new(),
             phishing_result: String::new(),
@@ -496,6 +500,7 @@ impl App {
             Overlay::Guides => return self.key_guides(k.code),
             Overlay::GuideView => return self.key_guide_view(k.code),
             Overlay::Filter => return self.key_filter(k),
+            Overlay::SaveFiles => return self.key_save_files(k),
             Overlay::None => {}
         }
         if k.code == KeyCode::Esc {
@@ -1449,9 +1454,30 @@ impl App {
 
     fn key_sia_detail(&mut self, code: KeyCode) -> Action {
         match code {
+            KeyCode::Down => {
+                self.detail_scroll = self.detail_scroll.saturating_add(1);
+                Action::None
+            }
+            KeyCode::Up => {
+                self.detail_scroll = self.detail_scroll.saturating_sub(1);
+                Action::None
+            }
+            KeyCode::PageDown => {
+                self.detail_scroll = self.detail_scroll.saturating_add(self.page_rows.max(1));
+                Action::None
+            }
+            KeyCode::PageUp => {
+                self.detail_scroll = self.detail_scroll.saturating_sub(self.page_rows.max(1));
+                Action::None
+            }
+            KeyCode::Home => {
+                self.detail_scroll = 0;
+                Action::None
+            }
             KeyCode::Char('a') | KeyCode::Char('A') => self.preview_sia_action(true),
             KeyCode::Char('u') | KeyCode::Char('U') => self.preview_sia_action(false),
             KeyCode::Char('e') | KeyCode::Char('E') => self.begin_export(),
+            KeyCode::Char('s') | KeyCode::Char('S') => self.begin_save_files(),
             KeyCode::Char('c') | KeyCode::Char('C') => {
                 if let Some(detail) = &self.sia_detail {
                     Action::Copy(super::api::field_or_missing(detail, "id"))
@@ -1467,6 +1493,49 @@ impl App {
                 } else {
                     Action::None
                 }
+            }
+            _ => Action::None,
+        }
+    }
+
+    fn begin_save_files(&mut self) -> Action {
+        let Some(detail) = &self.sia_detail else {
+            self.error("No SIA detail loaded.");
+            return Action::None;
+        };
+        if detail.get("files").and_then(Value::as_array).is_none() {
+            self.error("This alert did not include a files list.");
+            return Action::None;
+        }
+        let id = super::api::field_or_missing(detail, "id");
+        match crate::sia_format::default_files_path(&id) {
+            Ok(path) => self.sia_save_path = path.display().to_string(),
+            Err(_) => self.sia_save_path = format!("sia-{id}-files.json"),
+        }
+        self.overlay = Overlay::SaveFiles;
+        self.info("Save the file metadata presented on this alert. This is not the original leak file. Edit the path, then ENTER. ESC cancels.");
+        Action::None
+    }
+
+    fn key_save_files(&mut self, k: KeyEvent) -> Action {
+        match k.code {
+            KeyCode::Esc => {
+                self.overlay = Overlay::None;
+                self.info("Save cancelled.");
+                Action::None
+            }
+            KeyCode::Enter => {
+                let path = self.sia_save_path.clone();
+                self.overlay = Overlay::None;
+                Action::SaveSiaFiles { path }
+            }
+            KeyCode::Backspace => {
+                self.sia_save_path.pop();
+                Action::None
+            }
+            KeyCode::Char(ch) if !ch.is_control() => {
+                self.sia_save_path.push(ch);
+                Action::None
             }
             _ => Action::None,
         }
@@ -2287,6 +2356,28 @@ mod tests {
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.sel, 1);
         assert_eq!(app.field, 0);
+    }
+
+    #[test]
+    fn sia_detail_save_files_asks_for_a_path() {
+        let mut app = App::new(test_config());
+        app.screen = Screen::SiaDetail;
+        app.sia_detail = Some(serde_json::json!({
+            "id": "3261d8b7-70c6-43d4-9d6d-7665f15a1fe7",
+            "files": [{"fileNameSanitised": "dump-one.txt-aaaa1111", "source": "ExampleSource"}]
+        }));
+        assert_eq!(app.on_key(key(KeyCode::Char('s'))), Action::None);
+        assert_eq!(app.overlay, Overlay::SaveFiles);
+        assert!(app
+            .sia_save_path
+            .contains("sia-3261d8b7-70c6-43d4-9d6d-7665f15a1fe7-files"));
+        match app.on_key(key(KeyCode::Enter)) {
+            Action::SaveSiaFiles { path } => {
+                assert!(path.contains("sia-3261d8b7-70c6-43d4-9d6d-7665f15a1fe7-files"));
+            }
+            other => panic!("expected save action, got {other:?}"),
+        }
+        assert_eq!(app.overlay, Overlay::None);
     }
 
     #[test]

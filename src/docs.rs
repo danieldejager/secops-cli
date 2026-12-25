@@ -201,9 +201,10 @@ alertId: required UUID.
 Documented detail responses: 200, 401, 404, 500.
 
 The 200 detail sample documents: id, dateSent, credText, ticketNumber, files, memberMatches (count, matches), actioned, actionedDate.
-files is shown as an array of empty objects. Nested file fields are not documented.
-memberMatches.matches is shown as an empty array. Nested match fields are not documented.
+The OpenAPI file schema lists id, source, sha256 and size. Published examples also include fileNameSanitised and downloaded.
+memberMatches.matches items include raw, fileSha256 and parsed fields such as credType, user, password, url, smtpServer and port.
 credText can contain exposed credentials.
+The documented paths are GET /sias, GET /sias/{alertId}, POST /sias/{alertId} and POST /sias. There is no documented endpoint that returns the source file bytes.
 
 Change the actioned state of a single SIA: POST /sias/{alertId} with {\"actioned\": true|false}.
 Documented responses: 204, 401, 404.
@@ -358,6 +359,7 @@ ENTER opens detail, or runs the current form.
 ESC goes back one level and cancels a running request.
 / filters or searches.
 E then C exports CSV. E then J exports JSON.
+S on SIA detail saves the presented file metadata.
 C copies the selected value through OSC 52.
 R refreshes.
 Q quits when a text field is not being edited.
@@ -378,8 +380,9 @@ Bulk SIA object field names: not documented. The GUI uses id and actioned, the s
 No takedown status endpoint is documented.
 No bulletin API is documented. Bulletins stay in qualys-cli.
 SIA list item fields beyond the envelope sample: not documented.
-SIA files nested fields: not documented.
-SIA memberMatches.matches nested fields: not documented.
+SIA files nested fields: the OpenAPI schema lists id, source, sha256 and size. Live and example file entries also include fileNameSanitised and downloaded, and may omit id.
+SIA memberMatches.matches nested fields: the OpenAPI schema lists raw, fileSha256 and parsed credential fields.
+No documented SIA endpoint returns the source file bytes. GET /sias/{alertId} returns file metadata only.
 MSIN search hit fields: the search sample shows empty objects.
 Retry-After: not documented in the saved AusCert guides. If a 429 response includes Retry-After, the tool shows that header.
 Rate limits for SIA, phishing takedown and MISP: not documented.
@@ -439,8 +442,9 @@ const SIA_HELP: &str = "\
 Sensitive Information Alerts
 
 List filters: isActioned, startDate, endDate (YYYY-MM-DD), sort (dateSent, -dateSent, actionedDate, -actionedDate), page, pageSize (maximum 100, default 10). Dates are validated and startDate must not be after endDate.
-ENTER opens detail by alertId, which must be a UUID. Detail shows id, dateSent, ticketNumber, actioned, actionedDate, memberMatches and files as returned.
+ENTER opens detail by alertId, which must be a UUID. Detail shows labelled rows for id, dateSent, ticketNumber, actioned and actionedDate. credText is wrapped. files are shown as fileNameSanitised, source, sha256, size and downloaded. memberMatches are shown one match at a time with raw, fileSha256 and parsed fields such as credType, user, password, url, smtpServer and port.
 credText is shown only on the detail screen.
+S on SIA detail saves the file metadata presented on that alert to a local path the analyst chooses. The save writes what GET /sias/{alertId} returned for files. It does not download the original leak file. The saved path is shown after the write. The saved file contains sensitive alert data.
 A marks one alert actioned or not actioned: POST /sias/{alertId} with {\"actioned\": true|false}.
 B starts a bulk change: POST /sias with an actioned array. The guide does not expand the object fields. The GUI uses id and actioned, the same assumption as the CLI. A raw JSON body is also allowed.
 204 is success. 207 is partial success: every id in missing_or_unauthorised_ids is listed and the change is not described as complete.

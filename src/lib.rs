@@ -14,6 +14,7 @@ pub mod osc52;
 pub mod output;
 pub mod ratelimit;
 pub mod sanitize;
+pub mod sia_format;
 pub mod validate;
 
 use clap::Parser;

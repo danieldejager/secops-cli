@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 fn bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_secops-cli"))
+    PathBuf::from(env!("CARGO_BIN_EXE_secops"))
 }
 
 struct Harness {
@@ -40,7 +40,7 @@ impl Harness {
         for (key, value) in extra_env {
             cmd.env(key, value);
         }
-        cmd.output().expect("run secops-cli")
+        cmd.output().expect("run secops")
     }
 }
 
@@ -278,6 +278,92 @@ fn sia_list_and_get_use_configured_base() {
     let output = harness.run(&["sia", "get", alert_id], &env);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stdout(&output).contains("Example text"));
+}
+
+fn sia_detail_fixture() -> &'static str {
+    r#"{
+      "id":"3261d8b7-70c6-43d4-9d6d-7665f15a1fe7",
+      "dateSent":"2026-01-02T00:00:00.000Z",
+      "ticketNumber":2215309,
+      "actioned":false,
+      "actionedDate":null,
+      "credText":"Example credential text for host.example.test that continues across many words so wrapping can be checked without dropping any of the original sentence.",
+      "files":[
+        {"fileNameSanitised":"dump-one.txt-aaaa1111","source":"ExampleSource","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1594,"downloaded":"2026-01-02T00:00:00.000Z"},
+        {"fileNameSanitised":"dump-two.txt-bbbb2222","source":"OtherSource","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":2048,"downloaded":"2026-01-03T00:00:00.000Z"}
+      ],
+      "memberMatches":{
+        "count":2,
+        "matches":[
+          {"raw":"alice@example.test:placeholder-secret-one","fileSha256":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"parsed":{"credType":"email","user":"alice@example.test","password":"placeholder-secret-one"}},
+          {"raw":"smtp.example.test|587|bob@example.test|placeholder-secret-two","fileSha256":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],"parsed":{"credType":"smtp_server","smtpServer":"smtp.example.test","port":587,"user":"bob@example.test","password":"placeholder-secret-two"}}
+        ]
+      }
+    }"#
+}
+
+#[test]
+fn sia_get_text_is_readable_and_json_stays_json() {
+    let alert_id = "3261d8b7-70c6-43d4-9d6d-7665f15a1fe7";
+    let server = MockServer::start(move |req| {
+        assert_eq!(req.path, format!("/sias/{alert_id}"));
+        MockResponse::json(200, sia_detail_fixture())
+    });
+    let harness = Harness::new();
+    let env_narrow = [
+        ("SECOPS_PORTAL_API_KEY", "placeholder-portal-key"),
+        ("SECOPS_SIAS_BASE_URL", server.base_url.as_str()),
+        ("COLUMNS", "80"),
+    ];
+    let output = harness.run(&["sia", "get", alert_id], &env_narrow);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("ticketNumber: 2215309"), "{text}");
+    assert!(text.contains("credText:"), "{text}");
+    assert!(text.contains("fileNameSanitised"), "{text}");
+    assert!(text.contains("dump-one.txt-aaaa1111"), "{text}");
+    assert!(text.contains("match 1:"), "{text}");
+    assert!(text.contains("credType:"), "{text}");
+    assert!(text.contains("placeholder-secret-one"), "{text}");
+    assert!(text.contains("smtpServer:"), "{text}");
+    assert!(!text.contains("{\"fileNameSanitised\""), "{text}");
+    assert!(!text.contains("\"memberMatches\":{"), "{text}");
+    for word in "Example credential text for host.example.test that continues across many words so wrapping can be checked without dropping any of the original sentence.".split_whitespace() {
+        assert!(text.contains(word), "dropped {word} in:\n{text}");
+    }
+    for line in text.lines() {
+        assert!(line.chars().count() <= 80, "narrow line too wide: {line}");
+    }
+
+    let env_wide = [
+        ("SECOPS_PORTAL_API_KEY", "placeholder-portal-key"),
+        ("SECOPS_SIAS_BASE_URL", server.base_url.as_str()),
+        ("COLUMNS", "120"),
+    ];
+    let output = harness.run(&["sia", "get", alert_id], &env_wide);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("fileNameSanitised"), "{text}");
+    assert!(text.contains("sha256"), "{text}");
+    for line in text.lines() {
+        assert!(line.chars().count() <= 120, "wide line too wide: {line}");
+    }
+
+    let output = harness.run(&["--json", "sia", "get", alert_id], &env_wide);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let json = stdout(&output);
+    assert!(json.contains("\"memberMatches\""), "{json}");
+    assert!(json.contains("\"fileNameSanitised\""), "{json}");
+    let parsed: serde_json::Value = serde_json::from_str(&json).expect("json output");
+    assert_eq!(parsed["ticketNumber"], 2215309);
+}
+
+#[test]
+fn version_prints_secops() {
+    let harness = Harness::new();
+    let output = harness.run(&["--version"], &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output).trim(), "secops 1.0.0");
 }
 
 #[test]

@@ -185,6 +185,9 @@ fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.overlay == Overlay::Filter {
         return vec![("ENTER", "Apply"), ("ESC", "Cancel")];
     }
+    if app.overlay == Overlay::SaveFiles {
+        return vec![("ENTER", "Save"), ("ESC", "Cancel")];
+    }
     if app.editing {
         return vec![("ENTER", "Done"), ("ESC", "Cancel edit")];
     }
@@ -243,7 +246,15 @@ fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         Screen::Config => vec![("ENTER", "Edit"), ("TAB", "Field"), ("Q", "Quit")],
         Screen::Activity => vec![("UP/DOWN", "Move"), ("R", "Reload"), ("Q", "Quit")],
-        Screen::MsinDetail | Screen::SiaDetail | Screen::MispDetail => vec![
+        Screen::SiaDetail => vec![
+            ("ESC", "Back"),
+            ("UP/DOWN", "Scroll"),
+            ("E", "Export"),
+            ("S", "Save files"),
+            ("C", "Copy"),
+            ("Q", "Quit"),
+        ],
+        Screen::MsinDetail | Screen::MispDetail => vec![
             ("ESC", "Back"),
             ("E", "Export"),
             ("C", "Copy"),
@@ -261,6 +272,7 @@ fn view_title(app: &App) -> &'static str {
         Overlay::Confirm => "CONFIRM",
         Overlay::Export | Overlay::ExportCred => "EXPORT",
         Overlay::Filter => "FILTER",
+        Overlay::SaveFiles => "SAVE FILES",
         Overlay::None => match app.screen {
             Screen::MsinDetail => "MSIN DETAIL",
             Screen::SiaDetail => "SIA DETAIL",
@@ -374,6 +386,7 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
             draw_text_panel(&mut c, h, "GUIDE", &filtered, app.guide_scroll);
         }
         Overlay::Confirm => draw_confirm(&mut c, h, app),
+        Overlay::SaveFiles => draw_save_files(&mut c, h, app),
         _ => draw_screen(&mut c, h, app),
     }
     for y in 3..h - 6 {
@@ -847,26 +860,24 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
         c.text(3, "No SIA detail loaded.", c.t.base);
         return;
     };
-    let fields = [
-        "id",
-        "dateSent",
-        "ticketNumber",
-        "actioned",
-        "actionedDate",
-        "memberMatches",
-        "files",
-        "credText",
-    ];
-    for (i, key) in fields.iter().enumerate() {
-        let y = 3 + i as u16;
-        if y >= h - 6 {
-            break;
+    let lines = crate::sia_format::sia_detail_lines(detail, panel_width(c.w));
+    let start = app.detail_scroll.min(lines.len().saturating_sub(1));
+    for (i, y) in (3..h - 6).enumerate() {
+        if let Some(line) = lines.get(start + i) {
+            c.text(y, line, c.t.value);
+        } else {
+            c.sides(y);
         }
-        c.field(
-            y,
-            &key.to_ascii_uppercase(),
-            &crate::gui::api::field_or_missing(detail, key),
-        );
+    }
+}
+
+fn draw_save_files(c: &mut Canvas, h: u16, app: &App) {
+    c.text(3, "SAVE PRESENTED FILES", c.t.label);
+    let note = "This writes the file metadata returned for this alert. It does not download the original leak file. The saved file contains sensitive alert data.";
+    let mut y = draw_banner(c, 4, note, c.t.base);
+    y += 1;
+    if y < h - 6 {
+        c.field_wide(y, "PATH", &app.sia_save_path);
     }
 }
 
@@ -1678,6 +1689,7 @@ mod tests {
             Overlay::Confirm,
             Overlay::Export,
             Overlay::Filter,
+            Overlay::SaveFiles,
         ] {
             let mut app = empty_config_app();
             app.overlay = overlay.clone();
@@ -1702,6 +1714,7 @@ mod tests {
                 Overlay::Confirm => assert!(title.contains("CONFIRM"), "{title}"),
                 Overlay::Export => assert!(title.contains("EXPORT"), "{title}"),
                 Overlay::Filter => assert!(title.contains("FILTER"), "{title}"),
+                Overlay::SaveFiles => assert!(title.contains("SAVE FILES"), "{title}"),
                 _ => {}
             }
             assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
@@ -2005,6 +2018,112 @@ mod tests {
         assert!(text.contains("15313"), "{text}");
         assert!(text.contains("example event"), "{text}");
         assert!(text.contains("second event"), "{text}");
+    }
+
+    fn sia_detail_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "id": "3261d8b7-70c6-43d4-9d6d-7665f15a1fe7",
+            "dateSent": "2026-01-02T00:00:00.000Z",
+            "ticketNumber": 2215309,
+            "actioned": false,
+            "actionedDate": null,
+            "credText": "Example credential text for host.example.test that continues across many words so wrapping can be checked without dropping any of the original sentence.",
+            "files": [
+                {
+                    "fileNameSanitised": "dump-one.txt-aaaa1111",
+                    "source": "ExampleSource",
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "size": 1594,
+                    "downloaded": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "memberMatches": {
+                "count": 1,
+                "matches": [{
+                    "raw": "alice@example.test:placeholder-secret-one",
+                    "fileSha256": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+                    "parsed": {
+                        "credType": "email",
+                        "user": "alice@example.test",
+                        "password": "placeholder-secret-one"
+                    }
+                }]
+            }
+        })
+    }
+
+    fn check_sia_detail_readable(w: u16, h: u16) {
+        let mut app = app();
+        app.screen = Screen::SiaDetail;
+        app.sia_detail = Some(sia_detail_fixture());
+        let b = render_to(&mut app, w, h);
+        let text = joined_words(&b);
+        assert!(
+            row_text(&b, 1).contains("SECOPS-CLI"),
+            "{}",
+            row_text(&b, 1)
+        );
+        assert!(
+            row_text(&b, 1).contains("SIA DETAIL"),
+            "{}",
+            row_text(&b, 1)
+        );
+        assert!(text.contains("ticketNumber"), "{text}");
+        assert!(text.contains("2215309"), "{text}");
+        assert!(text.contains("credText"), "{text}");
+        assert!(
+            !all_text(&b).contains("{\"fileNameSanitised\""),
+            "{}",
+            all_text(&b)
+        );
+        assert!(text.contains("Example"), "{text}");
+        assert!(
+            joined_words(&b).contains("S Save files"),
+            "{}",
+            all_text(&b)
+        );
+        app.detail_scroll = 6;
+        let b = render_to(&mut app, w, h);
+        let scrolled = joined_words(&b);
+        assert!(
+            scrolled.contains("fileNameSanitised")
+                || scrolled.contains("dump-one.txt-aaaa1111")
+                || scrolled.contains("memberMatches")
+                || scrolled.contains("match"),
+            "{}",
+            all_text(&b)
+        );
+        let lines =
+            crate::sia_format::sia_detail_lines(app.sia_detail.as_ref().unwrap(), panel_width(w));
+        let full = lines.join("\n");
+        for word in "Example credential text for host.example.test that continues across many words so wrapping can be checked without dropping any of the original sentence.".split_whitespace() {
+            assert!(full.contains(word), "dropped credText word {word}");
+        }
+        assert!(full.contains("placeholder-secret-one"), "{full}");
+        assert!(full.contains("fileNameSanitised"), "{full}");
+    }
+
+    #[test]
+    fn sia_detail_is_readable_at_80x24() {
+        check_sia_detail_readable(80, 24);
+        let mut app = app();
+        app.screen = Screen::SiaDetail;
+        app.sia_detail = Some(sia_detail_fixture());
+        app.detail_scroll = 8;
+        let b = render_to(&mut app, 80, 24);
+        let text = joined_words(&b);
+        assert!(
+            text.contains("fileNameSanitised")
+                || text.contains("memberMatches")
+                || text.contains("match"),
+            "{}",
+            all_text(&b)
+        );
+    }
+
+    #[test]
+    fn sia_detail_is_readable_at_120x30() {
+        check_sia_detail_readable(120, 30);
     }
 
     #[test]

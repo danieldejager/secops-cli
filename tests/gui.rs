@@ -217,7 +217,7 @@ fn help_is_available_on_every_screen() {
 #[test]
 fn docs_writes_offline_guides() {
     let dir = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_secops-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_secops"))
         .args([
             "docs",
             "--path-only",
@@ -241,7 +241,7 @@ fn docs_writes_offline_guides() {
 
 #[test]
 fn gui_plain_and_json_refuse_to_start() {
-    let plain = Command::new(env!("CARGO_BIN_EXE_secops-cli"))
+    let plain = Command::new(env!("CARGO_BIN_EXE_secops"))
         .args(["--plain", "gui"])
         .output()
         .unwrap();
@@ -249,7 +249,7 @@ fn gui_plain_and_json_refuse_to_start() {
     let err = String::from_utf8_lossy(&plain.stderr);
     assert!(err.contains("plain"), "{err}");
 
-    let json = Command::new(env!("CARGO_BIN_EXE_secops-cli"))
+    let json = Command::new(env!("CARGO_BIN_EXE_secops"))
         .args(["--json", "gui"])
         .output()
         .unwrap();

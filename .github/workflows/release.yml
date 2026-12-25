@@ -47,7 +47,6 @@ jobs:
         run: |
           name="secops-cli-${GITHUB_REF_NAME}-linux-x86_64"
           mkdir "$name"
-          cp target/x86_64-unknown-linux-gnu/release/secops-cli "$name/secops-cli"
           cp target/x86_64-unknown-linux-gnu/release/secops "$name/secops"
           cp LICENSE README.md "$name/"
           tar -czf "${name}.tar.gz" "$name"
@@ -78,7 +77,6 @@ jobs:
         run: |
           $name = "secops-cli-$env:GITHUB_REF_NAME-windows-x86_64"
           New-Item -ItemType Directory -Path $name | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/secops-cli.exe" "$name/secops-cli.exe"
           Copy-Item "target/x86_64-pc-windows-msvc/release/secops.exe" "$name/secops.exe"
           Copy-Item LICENSE, README.md $name
           Compress-Archive -Path $name -DestinationPath "$name.zip"
@@ -115,19 +113,16 @@ jobs:
         run: |
           name="secops-cli-${GITHUB_REF_NAME}-macos-universal"
           mkdir "$name"
-          for bin in secops-cli secops; do
-            lipo -create \
-              "target/aarch64-apple-darwin/release/${bin}" \
-              "target/x86_64-apple-darwin/release/${bin}" \
-              -output "$name/${bin}"
-            info=$(lipo -info "$name/${bin}")
-            echo "$info"
-            echo "$info" | grep -q x86_64
-            echo "$info" | grep -q arm64
-          done
+          lipo -create \
+            "target/aarch64-apple-darwin/release/secops" \
+            "target/x86_64-apple-darwin/release/secops" \
+            -output "$name/secops"
+          info=$(lipo -info "$name/secops")
+          echo "$info"
+          echo "$info" | grep -q x86_64
+          echo "$info" | grep -q arm64
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "cli=$name/secops-cli" >> "$GITHUB_OUTPUT"
-          echo "alias=$name/secops" >> "$GITHUB_OUTPUT"
+          echo "bin=$name/secops" >> "$GITHUB_OUTPUT"
       - name: Sign and notarise
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -137,8 +132,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NAME: ${{ steps.binary.outputs.name }}
-          BIN_CLI: ${{ steps.binary.outputs.cli }}
-          BIN_ALIAS: ${{ steps.binary.outputs.alias }}
+          BIN: ${{ steps.binary.outputs.bin }}
         run: |
           set -euo pipefail
           set +x
@@ -190,13 +184,11 @@ jobs:
           sign_identity="$(printf '%s' "$identities" | awk '{print $2}')"
           echo "Using one Developer ID Application identity for the configured team"
 
-          # Sign both universal binaries with the hardened runtime and a secure timestamp.
-          for bin in "$BIN_CLI" "$BIN_ALIAS"; do
-            codesign --force --options runtime --timestamp \
-              --keychain "$keychain" --sign "$sign_identity" "$bin"
-            codesign --verify --strict --verbose=2 "$bin"
-            codesign --display --verbose=4 "$bin"
-          done
+          # Sign the universal binary with the hardened runtime and a secure timestamp.
+          codesign --force --options runtime --timestamp \
+            --keychain "$keychain" --sign "$sign_identity" "$BIN"
+          codesign --verify --strict --verbose=2 "$BIN"
+          codesign --display --verbose=4 "$BIN"
 
           # App Store Connect API key: base64 encoded .p8, or a raw PEM.
           case "$APPLE_API_KEY" in
@@ -242,9 +234,7 @@ jobs:
           rm -rf "$check"
           mkdir "$check"
           tar -xzf "${NAME}.tar.gz" -C "$check"
-          codesign --verify --strict --verbose=2 "$check/$NAME/secops-cli"
           codesign --verify --strict --verbose=2 "$check/$NAME/secops"
-          lipo -info "$check/$NAME/secops-cli"
           lipo -info "$check/$NAME/secops"
       - name: Remove signing material
         if: always()
@@ -292,18 +282,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          mac_line="- macOS (Apple Silicon and Intel): unpack secops-cli-${tag}-macos-universal.tar.gz. Each binary is one universal file with arm64 and x86_64 slices. Both binaries are signed with a Developer ID Application certificate and notarised by Apple."
+          mac_line="- macOS (Apple Silicon and Intel): unpack secops-cli-${tag}-macos-universal.tar.gz. The binary is one universal file with arm64 and x86_64 slices. It is signed with a Developer ID Application certificate and notarised by Apple."
           cat > notes.md << EOF
           ${tag}.
 
-          secops-cli is a command line client for documented AusCert analyst services: malicious URL feeds, MSIN search, Sensitive Information Alerts, phishing takedown submissions, and a configured MISP instance. The same commands are available as secops. secops-cli gui and secops gui open the full-screen analyst console. secops-cli docs writes the offline help guides.
+          secops is a command line client for documented AusCert analyst services: malicious URL feeds, MSIN search, Sensitive Information Alerts, phishing takedown submissions, and a configured MISP instance. secops gui opens the full-screen analyst console. secops docs writes the offline help guides.
 
           Read commands only fetch data. Phishing submissions and SIA actioned-state changes are separate write commands. Writes ask for confirmation unless --yes is passed.
 
           Install:
-          - Linux x86_64: unpack secops-cli-${tag}-linux-x86_64.tar.gz. The archive contains secops-cli and secops.
+          - Linux x86_64: unpack secops-cli-${tag}-linux-x86_64.tar.gz. The archive contains secops.
           ${mac_line}
-          - Windows x86_64 (AMD and Intel 64-bit): unpack secops-cli-${tag}-windows-x86_64.zip. The archive contains secops-cli.exe and secops.exe. If SmartScreen appears, choose More info, then Run anyway.
+          - Windows x86_64 (AMD and Intel 64-bit): unpack secops-cli-${tag}-windows-x86_64.zip. The archive contains secops.exe. If SmartScreen appears, choose More info, then Run anyway.
           - SHA256SUMS lists the SHA-256 of those three archives.
           EOF
           gh release create "$tag" \

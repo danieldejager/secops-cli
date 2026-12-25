@@ -6,15 +6,11 @@ description = "Command line client for documented AusCert analyst services"
 license = "GPL-3.0-only"
 readme = "README.md"
 repository = "https://github.com/danieldejager/secops-cli"
-default-run = "secops-cli"
-
-[[bin]]
-name = "secops-cli"
-path = "src/main.rs"
+default-run = "secops"
 
 [[bin]]
 name = "secops"
-path = "src/bin/secops.rs"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "=4.5.23", features = ["derive"] }

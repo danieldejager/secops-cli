@@ -1,6 +1,6 @@
-# secops-cli
+# secops
 
-`secops-cli` is a command line tool for analysts who use the documented AusCert services:
+`secops` is a command line tool for analysts who use the documented AusCert services:
 
 - Malicious URL API 1.0.0
 - Member Security Incident Notifications (MSIN) API 1.0.0
@@ -12,9 +12,9 @@ Read commands only fetch data. Phishing submissions and SIA actioned-state chang
 
 There is no bulletin or advisory collection in this tool.
 
-The binary name is `secops-cli`. A second binary named `secops` is built from the same code and accepts the same commands.
+The crate name is `secops-cli`. The shipped binary is `secops`. Settings stay in the `secops-cli` config directory.
 
-`secops-cli gui` and `secops gui` open a full-screen analyst console. `secops-cli docs` writes the offline help guides.
+`secops gui` opens a full-screen analyst console. `secops docs` writes the offline help guides.
 
 ## Licence
 
@@ -42,7 +42,7 @@ Environment variables override values from the config file:
 | MSIN base URL | `SECOPS_MSIN_BASE_URL` |
 | Config file path | `SECOPS_CONFIG` |
 
-`secops-cli configure status` shows whether each secret is configured. Secret values are never printed.
+`secops configure status` shows whether each secret is configured. Secret values are never printed.
 
 Do not commit API keys or config files that contain keys.
 
@@ -51,8 +51,8 @@ Do not commit API keys or config files that contain keys.
 The malicious URL, MSIN and SIA APIs use the `API-Key` header. Phishing takedown uses the `X-API-key` header. Generate a key in the member portal under Account, API Key Management.
 
 ```
-secops-cli configure portal-key
-printf '%s' 'placeholder-portal-key' | secops-cli configure portal-key --stdin
+secops configure portal-key
+printf '%s' 'placeholder-portal-key' | secops configure portal-key --stdin
 ```
 
 ### MISP URL and auth key
@@ -60,7 +60,7 @@ printf '%s' 'placeholder-portal-key' | secops-cli configure portal-key --stdin
 MISP uses the `Authorization` header, not `API-Key`. The published MISP guide shows the host as `https://<misp url>/`. This tool does not assume an AusCert MISP hostname. Configure the URL you were given.
 
 ```
-secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key
+secops configure misp --url https://misp.example.test --key placeholder-misp-key
 ```
 
 ### Phishing and SIA base URLs
@@ -73,8 +73,8 @@ The saved narrative guides document `POST /submit` and the `/sias` paths. The Op
 Those hosts are not silent defaults. Set them before using the related commands:
 
 ```
-secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1
-secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1
+secops configure phishing-base-url https://submit.auscert.org.au/api/v1
+secops configure sias-base-url https://sia.auscert.org.au/api/v1
 ```
 
 `POST /submit` is sent to `{phishing-base-url}/submit`. SIA requests are sent to `{sias-base-url}/sias` and `{sias-base-url}/sias/{alertId}`.
@@ -89,8 +89,8 @@ The malicious URL and MSIN guides do show hosts. Defaults:
 You can override those defaults if needed:
 
 ```
-secops-cli configure malurl-base-url https://portal.auscert.org.au/api/v1/malurl
-secops-cli configure msin-base-url https://portal.auscert.org.au/api/msins/v1
+secops configure malurl-base-url https://portal.auscert.org.au/api/v1/malurl
+secops configure msin-base-url https://portal.auscert.org.au/api/msins/v1
 ```
 
 ## Commands
@@ -104,11 +104,11 @@ Global option:
 ### configure
 
 ```
-secops-cli configure status
-secops-cli configure portal-key
-secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key
-secops-cli configure phishing-base-url https://takedown.example.test/api
-secops-cli configure sias-base-url https://sias.example.test/api
+secops configure status
+secops configure portal-key
+secops configure misp --url https://misp.example.test --key placeholder-misp-key
+secops configure phishing-base-url https://takedown.example.test/api
+secops configure sias-base-url https://sias.example.test/api
 ```
 
 ### malurl
@@ -118,8 +118,8 @@ Downloads `GET /combo-{days}-{fileType}`. `days` is `1` or `7`. `fileType` is `t
 The malicious URL API allows 10 requests per minute and 1000 requests per day. A limit breach returns HTTP 429.
 
 ```
-secops-cli malurl --days 1 --file-type txt
-secops-cli malurl --days 7 --file-type stix --output combo-7-stix.json
+secops malurl --days 1 --file-type txt
+secops malurl --days 7 --file-type stix --output combo-7-stix.json
 ```
 
 ### msin search
@@ -133,10 +133,10 @@ If you do not pass `--severity`, the request uses the documented default set `lo
 The MSIN API allows 30 requests per minute and 1000 requests per day. A limit breach returns HTTP 429.
 
 ```
-secops-cli msin search
-secops-cli msin search --severity high --severity critical --age-filter 7
-secops-cli msin search --search-field ip --search-string 192.0.2.10 --csv
-secops-cli --json msin search --page 1 --page-size 20
+secops msin search
+secops msin search --severity high --severity critical --age-filter 7
+secops msin search --search-field ip --search-string 192.0.2.10 --csv
+secops --json msin search --page 1 --page-size 20
 ```
 
 ### msin get
@@ -144,7 +144,7 @@ secops-cli --json msin search --page 1 --page-size 20
 `GET /get?msin_id=`. The identifier must be 20 to 22 characters and may contain only letters, digits, dashes and underscores.
 
 ```
-secops-cli msin get --msin-id abcdEFGH1234_-xyz7890
+secops msin get --msin-id abcdEFGH1234_-xyz7890
 ```
 
 ### sia list
@@ -152,17 +152,20 @@ secops-cli msin get --msin-id abcdEFGH1234_-xyz7890
 `GET /sias` with optional `isActioned`, `startDate`, `endDate`, `sort`, `page` and `pageSize`.
 
 ```
-secops-cli sia list
-secops-cli sia list --is-actioned false --start-date 2026-01-01 --end-date 2026-01-31
-secops-cli sia list --sort=-dateSent --csv
+secops sia list
+secops sia list --is-actioned false --start-date 2026-01-01 --end-date 2026-01-31
+secops sia list --sort=-dateSent --csv
 ```
 
 ### sia get
 
 `GET /sias/{alertId}`.
 
+Default text output is labelled and wrapped to the terminal width. `credText` is wrapped in full. `files` lists `fileNameSanitised`, `source`, `sha256`, `size` and `downloaded`. `memberMatches` lists one match at a time with `raw`, `fileSha256` and parsed fields such as `credType`, `user`, `password`, `url`, `smtpServer` and `port`. `--json` prints the API body as JSON.
+
 ```
-secops-cli sia get 546af863-1a22-4a68-a0ee-f96b05c776bf
+secops sia get 546af863-1a22-4a68-a0ee-f96b05c776bf
+secops --json sia get 546af863-1a22-4a68-a0ee-f96b05c776bf
 ```
 
 ### sia action
@@ -170,8 +173,8 @@ secops-cli sia get 546af863-1a22-4a68-a0ee-f96b05c776bf
 `POST /sias/{alertId}` with `{"actioned": true}` or `{"actioned": false}`. This is a write.
 
 ```
-secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true
-secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned false --yes
+secops sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true
+secops sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned false --yes
 ```
 
 ### sia action-bulk
@@ -181,8 +184,8 @@ secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned false --ye
 The guide describes each array item as an object containing an alert ID and the desired actioned status. The expanded property names were not shown in the guide text. When you pass `--id` and `--actioned`, this tool sends objects with `id` and `actioned`, matching the field names used by `GET /sias/{alertId}`. If your portal documentation uses different property names, pass the exact body with `--payload`.
 
 ```
-secops-cli sia action-bulk --id 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes
-secops-cli sia action-bulk --payload sia-bulk.example.json --yes
+secops sia action-bulk --id 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes
+secops sia action-bulk --payload sia-bulk.example.json --yes
 ```
 
 Example payload:
@@ -207,8 +210,8 @@ HTTP 204 is treated as success. HTTP 207 is reported as partial success, includi
 Pass `primary` as JSON. Pass `related` as a JSON list, or omit it. A payload file may omit `related`. A non-list `related` value is rejected before the request.
 
 ```
-secops-cli phishing submit --payload takedown.example.json --yes
-secops-cli phishing submit --classification "Phishing Email" --primary-json primary.example.json --related-json related.example.json --comment "Seen in mail to analysts@example.test" --yes
+secops phishing submit --payload takedown.example.json --yes
+secops phishing submit --classification "Phishing Email" --primary-json primary.example.json --related-json related.example.json --comment "Seen in mail to analysts@example.test" --yes
 ```
 
 Example payload:
@@ -239,23 +242,24 @@ Small read path against the configured MISP URL:
 `misp events` requests page 1 with a limit of 50. It does not download `GET /events`.
 
 ```
-secops-cli misp version
-secops-cli misp events
-secops-cli misp event 12345
-secops-cli misp attribute 12345
+secops misp version
+secops misp events
+secops misp event 12345
+secops misp attribute 12345
 ```
 
 ## GUI
 
 ```
-secops-cli gui
 secops gui
-NO_COLOR=1 secops-cli gui
+NO_COLOR=1 secops gui
 ```
 
 The screen uses the same DOS-style frame as `qualys gui`: blue background, title bar with the app name, version and screen name, cyan values, a yellow bar on the selected row, a status line and a key bar. The terminal must be at least 80x24. A smaller terminal shows a clear message.
 
-`secops-cli gui --plain` exits and names the text commands. `secops-cli gui --json` exits because the screen is not JSON.
+`secops gui --plain` exits and names the text commands. `secops gui --json` exits because the screen is not JSON.
+
+On SIA DETAIL, UP/DOWN scroll the labelled alert. S saves the file metadata presented on that alert to a local path. The save writes what `GET /sias/{alertId}` returned for `files`. It does not download the original leak file. The screen shows the saved path. The saved file contains sensitive alert data. E still exports the alert.
 
 Screens:
 
@@ -271,7 +275,7 @@ Screens:
 | F8 | Configuration |
 | F9 | Activity log |
 
-Keys: UP/DOWN, PGUP/PGDN, HOME/END move; ENTER opens detail; ESC goes back one level and cancels a running request; `/` filters or searches; E then C exports CSV, E then J exports JSON; C copies the selected value through OSC 52; R refreshes; Q quits.
+Keys: UP/DOWN, PGUP/PGDN, HOME/END move; ENTER opens detail; ESC goes back one level and cancels a running request; `/` filters or searches; E then C exports CSV, E then J exports JSON; S on SIA DETAIL saves the presented file metadata; C copies the selected value through OSC 52; R refreshes; Q quits.
 
 The only GUI writes are phishing submission, a single SIA actioned change and a bulk SIA actioned change. Each write shows the service, the target and the exact request body. The default choice is No.
 
@@ -280,9 +284,9 @@ GUI requests require `https://`. `http://` is allowed only for loopback addresse
 F1 opens help for the current screen and the offline guide library. Guides are compiled into the binary and do not fetch from the portal.
 
 ```
-secops-cli docs
-secops-cli docs --path-only
-secops-cli docs --output ./guides
+secops docs
+secops docs --path-only
+secops docs --output ./guides
 ```
 
 Opening a browser is optional (`--open`) and is not required.
@@ -304,17 +308,16 @@ cargo build --release
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-./target/release/secops-cli --help
 ./target/release/secops --help
-./target/release/secops-cli gui
-./target/release/secops-cli docs --path-only
+./target/release/secops gui
+./target/release/secops docs --path-only
 ```
 
-Install both binaries onto your `PATH`:
+Install the `secops` binary onto your `PATH`:
 
 ```
 cargo install --path .
-secops-cli --help
+secops --help
 ```
 
 Tests start a local mock HTTP server. They do not call the live AusCert APIs and they do not submit real takedowns.

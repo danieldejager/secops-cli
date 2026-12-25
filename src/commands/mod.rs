@@ -30,7 +30,7 @@ pub fn dispatch(cli: Cli) -> Result<()> {
 fn run_gui(json: bool, plain: bool) -> Result<()> {
     if json {
         return Err(crate::error::Error::message(
-            "secops-cli gui is interactive; use the text commands with --json",
+            "secops gui is interactive; use the text commands with --json",
         ));
     }
     if plain {

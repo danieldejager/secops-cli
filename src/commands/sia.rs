@@ -102,24 +102,10 @@ fn get(alert_id: &str, config: &Config, json_out: bool) -> Result<()> {
     if json_out {
         return print_json(&body);
     }
-    for key in [
-        "id",
-        "dateSent",
-        "ticketNumber",
-        "credText",
-        "actioned",
-        "actionedDate",
-    ] {
-        if body.get(key).is_some() {
-            print_kv(key, &field(&body, key));
-        }
-    }
-    if body.get("memberMatches").is_some() {
-        print_kv("memberMatches", &field(&body, "memberMatches"));
-    }
-    if body.get("files").is_some() {
-        print_kv("files", &field(&body, "files"));
-    }
+    println!(
+        "{}",
+        crate::sia_format::format_sia_detail(&body, crate::sia_format::terminal_width())
+    );
     Ok(())
 }
 

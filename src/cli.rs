@@ -2,11 +2,11 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "secops-cli",
+    name = "secops",
     version,
     about = "Command line client for documented AusCert analyst services",
-    long_about = "secops-cli talks to the documented AusCert malicious URL feed, MSIN API, phishing takedown API, Sensitive Information Alerts API, and a configured MISP instance.\n\nRead commands never submit takedowns or change SIA state. Write commands require confirmation unless --yes is given.",
-    after_long_help = "Examples:\n  secops-cli configure status\n  secops-cli malurl --days 7 --file-type txt\n  secops-cli msin search --age-filter 7\n  secops-cli sia list --is-actioned false\n  secops-cli phishing submit --payload takedown.example.json --yes\n  secops-cli misp version\n  secops-cli gui\n  secops-cli docs --path-only\n\nThe same commands are available as secops when that binary is installed."
+    long_about = "secops talks to the documented AusCert malicious URL feed, MSIN API, phishing takedown API, Sensitive Information Alerts API, and a configured MISP instance.\n\nRead commands never submit takedowns or change SIA state. Write commands require confirmation unless --yes is given.",
+    after_long_help = "Examples:\n  secops configure status\n  secops malurl --days 7 --file-type txt\n  secops msin search --age-filter 7\n  secops sia list --is-actioned false\n  secops phishing submit --payload takedown.example.json --yes\n  secops misp version\n  secops gui\n  secops docs --path-only"
 )]
 pub struct Cli {
     /// Print JSON or structured API responses as JSON
@@ -25,7 +25,7 @@ pub struct Cli {
 pub enum Command {
     /// Store API keys and base URLs, or show whether they are configured
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure portal-key\n  secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key\n  secops-cli configure phishing-base-url https://takedown.example.test/api\n  secops-cli configure sias-base-url https://sias.example.test/api\n  secops-cli configure status"
+        after_long_help = "Examples:\n  secops configure portal-key\n  secops configure misp --url https://misp.example.test --key placeholder-misp-key\n  secops configure phishing-base-url https://takedown.example.test/api\n  secops configure sias-base-url https://sias.example.test/api\n  secops configure status"
     )]
     Configure {
         #[command(subcommand)]
@@ -34,13 +34,13 @@ pub enum Command {
 
     /// Download the malicious URL combination feed
     #[command(
-        after_long_help = "Examples:\n  secops-cli malurl --days 1 --file-type txt\n  secops-cli malurl --days 7 --file-type stix --output combo-7-stix.json\n  secops-cli malurl --days 7 --file-type xml --output combo-7.xml"
+        after_long_help = "Examples:\n  secops malurl --days 1 --file-type txt\n  secops malurl --days 7 --file-type stix --output combo-7-stix.json\n  secops malurl --days 7 --file-type xml --output combo-7.xml"
     )]
     Malurl(MalurlArgs),
 
     /// Search or retrieve Member Security Incident Notifications
     #[command(
-        after_long_help = "Examples:\n  secops-cli msin search\n  secops-cli msin search --severity high --severity critical --age-filter 7\n  secops-cli msin search --search-field ip --search-string 192.0.2.10 --csv\n  secops-cli msin get --msin-id abcdEFGH1234_-xyz7890"
+        after_long_help = "Examples:\n  secops msin search\n  secops msin search --severity high --severity critical --age-filter 7\n  secops msin search --search-field ip --search-string 192.0.2.10 --csv\n  secops msin get --msin-id abcdEFGH1234_-xyz7890"
     )]
     Msin {
         #[command(subcommand)]
@@ -49,7 +49,7 @@ pub enum Command {
 
     /// List, retrieve or update Sensitive Information Alerts
     #[command(
-        after_long_help = "Examples:\n  secops-cli sia list\n  secops-cli sia list --is-actioned false --start-date 2026-01-01 --end-date 2026-01-31\n  secops-cli sia get 546af863-1a22-4a68-a0ee-f96b05c776bf\n  secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes\n  secops-cli sia action-bulk --payload sia-bulk.example.json --yes"
+        after_long_help = "Examples:\n  secops sia list\n  secops sia list --is-actioned false --start-date 2026-01-01 --end-date 2026-01-31\n  secops sia get 546af863-1a22-4a68-a0ee-f96b05c776bf\n  secops sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes\n  secops sia action-bulk --payload sia-bulk.example.json --yes"
     )]
     Sia {
         #[command(subcommand)]
@@ -58,7 +58,7 @@ pub enum Command {
 
     /// Submit a phishing takedown request
     #[command(
-        after_long_help = "Examples:\n  secops-cli phishing submit --payload takedown.example.json\n  secops-cli phishing submit --classification \"Phishing Email\" --primary-json primary.example.json --related-json related.example.json --response-required --comment \"Seen in mail to analysts@example.test\" --yes"
+        after_long_help = "Examples:\n  secops phishing submit --payload takedown.example.json\n  secops phishing submit --classification \"Phishing Email\" --primary-json primary.example.json --related-json related.example.json --response-required --comment \"Seen in mail to analysts@example.test\" --yes"
     )]
     Phishing {
         #[command(subcommand)]
@@ -67,7 +67,7 @@ pub enum Command {
 
     /// Read data from a configured MISP instance
     #[command(
-        after_long_help = "Examples:\n  secops-cli misp version\n  secops-cli misp events\n  secops-cli misp event 12345\n  secops-cli misp attribute 12345"
+        after_long_help = "Examples:\n  secops misp version\n  secops misp events\n  secops misp event 12345\n  secops misp attribute 12345"
     )]
     Misp {
         #[command(subcommand)]
@@ -76,19 +76,19 @@ pub enum Command {
 
     /// Open the full-screen analyst console
     #[command(
-        after_long_help = "Examples:\n  secops-cli gui\n  NO_COLOR=1 secops-cli gui\n\nsecops-cli gui --plain exits and names the text commands.\nsecops-cli gui --json exits because the screen is not JSON."
+        after_long_help = "Examples:\n  secops gui\n  NO_COLOR=1 secops gui\n\nsecops gui --plain exits and names the text commands.\nsecops gui --json exits because the screen is not JSON."
     )]
     Gui,
 
     /// Write the offline help guides
     #[command(
-        after_long_help = "Examples:\n  secops-cli docs\n  secops-cli docs --path-only\n  secops-cli docs --output ./guides"
+        after_long_help = "Examples:\n  secops docs\n  secops docs --path-only\n  secops docs --output ./guides"
     )]
     Docs {
         /// Print the written path and do not open a browser
         #[arg(long)]
         path_only: bool,
-        /// Directory for the guide files. Default is the secops-cli support folder
+        /// Directory for the guide files. Default is the secops support folder
         #[arg(long)]
         output: Option<String>,
         /// Try to open the index in a browser after writing
@@ -101,7 +101,7 @@ pub enum Command {
 pub enum ConfigureCommand {
     /// Store the portal API key used by malurl, MSIN, SIA and phishing commands
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure portal-key\n  printf '%s' 'placeholder-portal-key' | secops-cli configure portal-key --stdin\n  secops-cli configure portal-key --key placeholder-portal-key"
+        after_long_help = "Examples:\n  secops configure portal-key\n  printf '%s' 'placeholder-portal-key' | secops configure portal-key --stdin\n  secops configure portal-key --key placeholder-portal-key"
     )]
     PortalKey {
         /// API key value. Prefer --stdin or the interactive prompt so the key is not stored in shell history
@@ -114,7 +114,7 @@ pub enum ConfigureCommand {
 
     /// Store the MISP base URL and Authorization key
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key\n  printf '%s' 'placeholder-misp-key' | secops-cli configure misp --url https://misp.example.test --stdin"
+        after_long_help = "Examples:\n  secops configure misp --url https://misp.example.test --key placeholder-misp-key\n  printf '%s' 'placeholder-misp-key' | secops configure misp --url https://misp.example.test --stdin"
     )]
     Misp {
         /// MISP base URL, for example https://misp.example.test
@@ -130,7 +130,7 @@ pub enum ConfigureCommand {
 
     /// Store the phishing takedown API base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1"
+        after_long_help = "Examples:\n  secops configure phishing-base-url https://submit.auscert.org.au/api/v1"
     )]
     PhishingBaseUrl {
         /// Base URL that POST /submit is joined to. OpenAPI host: https://submit.auscert.org.au/api/v1. Not a silent default
@@ -139,7 +139,7 @@ pub enum ConfigureCommand {
 
     /// Store the Sensitive Information Alerts API base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1"
+        after_long_help = "Examples:\n  secops configure sias-base-url https://sia.auscert.org.au/api/v1"
     )]
     SiasBaseUrl {
         /// Base URL that /sias paths are joined to. OpenAPI host: https://sia.auscert.org.au/api/v1. Not a silent default
@@ -148,7 +148,7 @@ pub enum ConfigureCommand {
 
     /// Override the documented malicious URL feed base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure malurl-base-url https://portal.auscert.org.au/api/v1/malurl"
+        after_long_help = "Examples:\n  secops configure malurl-base-url https://portal.auscert.org.au/api/v1/malurl"
     )]
     MalurlBaseUrl {
         /// Base URL used to build combo-{days}-{fileType}
@@ -157,7 +157,7 @@ pub enum ConfigureCommand {
 
     /// Override the documented MSIN API base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure msin-base-url https://portal.auscert.org.au/api/msins/v1"
+        after_long_help = "Examples:\n  secops configure msin-base-url https://portal.auscert.org.au/api/msins/v1"
     )]
     MsinBaseUrl {
         /// Base URL used for /search and /get
@@ -166,7 +166,7 @@ pub enum ConfigureCommand {
 
     /// Show whether each setting is configured, without revealing secrets
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure status\n  secops-cli --json configure status"
+        after_long_help = "Examples:\n  secops configure status\n  secops --json configure status"
     )]
     Status,
 }
@@ -190,13 +190,13 @@ pub struct MalurlArgs {
 pub enum MsinCommand {
     /// Search MSINs with the documented filters
     #[command(
-        after_long_help = "Examples:\n  secops-cli msin search\n  secops-cli msin search --severity medium --severity high --order desc\n  secops-cli msin search --include-exclude exclude --search-field hostname --search-string host.example.test\n  secops-cli --json msin search --page 2 --page-size 20"
+        after_long_help = "Examples:\n  secops msin search\n  secops msin search --severity medium --severity high --order desc\n  secops msin search --include-exclude exclude --search-field hostname --search-string host.example.test\n  secops --json msin search --page 2 --page-size 20"
     )]
     Search(MsinSearchArgs),
 
     /// Get one MSIN by msin_id
     #[command(
-        after_long_help = "Examples:\n  secops-cli msin get --msin-id abcdEFGH1234_-xyz7890\n  secops-cli --json msin get --msin-id abcdEFGH1234_-xyz7890"
+        after_long_help = "Examples:\n  secops msin get --msin-id abcdEFGH1234_-xyz7890\n  secops --json msin get --msin-id abcdEFGH1234_-xyz7890"
     )]
     Get {
         /// MSIN identifier, 20 to 22 characters
@@ -252,13 +252,13 @@ pub struct MsinSearchArgs {
 pub enum SiaCommand {
     /// List Sensitive Information Alerts
     #[command(
-        after_long_help = "Examples:\n  secops-cli sia list\n  secops-cli sia list --is-actioned false --sort=-dateSent\n  secops-cli sia list --page 1 --page-size 10 --csv"
+        after_long_help = "Examples:\n  secops sia list\n  secops sia list --is-actioned false --sort=-dateSent\n  secops sia list --page 1 --page-size 10 --csv"
     )]
     List(SiaListArgs),
 
     /// Get one SIA by alert ID
     #[command(
-        after_long_help = "Examples:\n  secops-cli sia get 546af863-1a22-4a68-a0ee-f96b05c776bf"
+        after_long_help = "Examples:\n  secops sia get 546af863-1a22-4a68-a0ee-f96b05c776bf"
     )]
     Get {
         /// Alert UUID
@@ -267,7 +267,7 @@ pub enum SiaCommand {
 
     /// Change the actioned state of one SIA
     #[command(
-        after_long_help = "Examples:\n  secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true\n  secops-cli sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned false --yes"
+        after_long_help = "Examples:\n  secops sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true\n  secops sia action 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned false --yes"
     )]
     Action {
         /// Alert UUID
@@ -282,7 +282,7 @@ pub enum SiaCommand {
 
     /// Change the actioned state of one or many SIAs
     #[command(
-        after_long_help = "Examples:\n  secops-cli sia action-bulk --payload sia-bulk.example.json\n  secops-cli sia action-bulk --id 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes"
+        after_long_help = "Examples:\n  secops sia action-bulk --payload sia-bulk.example.json\n  secops sia action-bulk --id 546af863-1a22-4a68-a0ee-f96b05c776bf --actioned true --yes"
     )]
     ActionBulk {
         /// JSON file with the documented actioned array body
@@ -335,7 +335,7 @@ pub struct SiaListArgs {
 pub enum PhishingCommand {
     /// Submit a takedown request. This is a write and never runs as part of a read
     #[command(
-        after_long_help = "Examples:\n  secops-cli phishing submit --payload takedown.example.json --yes\n  secops-cli phishing submit --classification Malware --primary-json primary.example.json --related-json related.example.json --yes"
+        after_long_help = "Examples:\n  secops phishing submit --payload takedown.example.json --yes\n  secops phishing submit --classification Malware --primary-json primary.example.json --related-json related.example.json --yes"
     )]
     Submit(PhishingSubmitArgs),
 }
@@ -374,20 +374,16 @@ pub struct PhishingSubmitArgs {
 #[derive(Debug, Subcommand)]
 pub enum MispCommand {
     /// Show the configured MISP server version
-    #[command(
-        after_long_help = "Examples:\n  secops-cli misp version\n  secops-cli --json misp version"
-    )]
+    #[command(after_long_help = "Examples:\n  secops misp version\n  secops --json misp version")]
     Version,
 
     /// List events from the configured MISP instance
-    #[command(
-        after_long_help = "Examples:\n  secops-cli misp events\n  secops-cli --json misp events"
-    )]
+    #[command(after_long_help = "Examples:\n  secops misp events\n  secops --json misp events")]
     Events,
 
     /// Get one MISP event by numeric ID or UUID
     #[command(
-        after_long_help = "Examples:\n  secops-cli misp event 12345\n  secops-cli misp event c99506a6-1255-4b71-afa5-7b8ba48c3b1b"
+        after_long_help = "Examples:\n  secops misp event 12345\n  secops misp event c99506a6-1255-4b71-afa5-7b8ba48c3b1b"
     )]
     Event {
         /// Event ID or UUID
@@ -395,7 +391,7 @@ pub enum MispCommand {
     },
 
     /// Get one MISP attribute by numeric ID or UUID
-    #[command(after_long_help = "Examples:\n  secops-cli misp attribute 12345")]
+    #[command(after_long_help = "Examples:\n  secops misp attribute 12345")]
     Attribute {
         /// Attribute ID or UUID
         attribute_id: String,

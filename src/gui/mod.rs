@@ -1,4 +1,4 @@
-//! `secops-cli gui`: full-screen DOS-style analyst console.
+//! `secops gui`: full-screen DOS-style analyst console.
 
 pub mod api;
 pub mod state;
@@ -58,7 +58,7 @@ enum WriteOutcome {
 pub fn run() -> Result<()> {
     if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
         return Err(crate::error::Error::message(
-            "secops-cli gui needs an interactive terminal. Use the text commands for plain output.",
+            "secops gui needs an interactive terminal. Use the text commands for plain output.",
         ));
     }
     let config = Config::load()?;
@@ -119,6 +119,21 @@ pub fn run() -> Result<()> {
             }
             Action::Export { json, include_cred } => match do_export(&app, json, include_cred) {
                 Ok(path) => app.info(format!("Exported to {}", path.display())),
+                Err(err) => app.error(err.to_string()),
+            },
+            Action::SaveSiaFiles { path } => match do_save_sia_files(&app, &path) {
+                Ok(saved) => {
+                    let id = app
+                        .sia_detail
+                        .as_ref()
+                        .map(|detail| api::field_or_missing(detail, "id"))
+                        .unwrap_or_else(|| "sia".into());
+                    let _ = activity::record("sia", "save-files", &id, "ok", None, &[]);
+                    app.info(format!(
+                        "Saved presented file metadata to {}. This is not the original leak file. The saved file contains sensitive alert data.",
+                        saved.display()
+                    ));
+                }
                 Err(err) => app.error(err.to_string()),
             },
             Action::Fetch(kind) => {
@@ -568,6 +583,7 @@ fn apply_json(app: &mut App, kind: FetchKind, value: Value) {
         FetchKind::SiaGet { id } => {
             app.sia_detail = Some(value);
             app.screen = Screen::SiaDetail;
+            app.detail_scroll = 0;
             app.info(format!("SIA {id}"));
             let _ = activity::record("sia", "get", &id, "ok", None, &[]);
         }
@@ -703,6 +719,14 @@ fn start_sia_reload(app: &mut App, tx: &mpsc::Sender<WorkResult>) {
         );
         let _ = tx.send(result_for(id, kind, result));
     });
+}
+
+fn do_save_sia_files(app: &App, path: &str) -> Result<std::path::PathBuf> {
+    let detail = app
+        .sia_detail
+        .as_ref()
+        .ok_or_else(|| crate::error::Error::Invalid("No SIA detail loaded.".into()))?;
+    crate::sia_format::save_presented_files(detail, path)
 }
 
 fn do_export(app: &App, json: bool, include_cred: bool) -> Result<std::path::PathBuf> {

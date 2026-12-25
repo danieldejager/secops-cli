@@ -93,8 +93,7 @@ impl Config {
     pub fn require_portal_key(&self) -> Result<&str> {
         self.portal_api_key.as_deref().ok_or_else(|| {
             Error::Config(
-                "portal API key is not configured. Set it with: secops-cli configure portal-key"
-                    .into(),
+                "portal API key is not configured. Set it with: secops configure portal-key".into(),
             )
         })
     }
@@ -102,7 +101,7 @@ impl Config {
     pub fn require_misp_url(&self) -> Result<&str> {
         self.misp_url.as_deref().ok_or_else(|| {
             Error::Config(
-                "MISP URL is not configured. Set it with: secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key"
+                "MISP URL is not configured. Set it with: secops configure misp --url https://misp.example.test --key placeholder-misp-key"
                     .into(),
             )
         })
@@ -111,7 +110,7 @@ impl Config {
     pub fn require_misp_key(&self) -> Result<&str> {
         self.misp_auth_key.as_deref().ok_or_else(|| {
             Error::Config(
-                "MISP auth key is not configured. Set it with: secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key"
+                "MISP auth key is not configured. Set it with: secops configure misp --url https://misp.example.test --key placeholder-misp-key"
                     .into(),
             )
         })
@@ -120,7 +119,7 @@ impl Config {
     pub fn require_phishing_base(&self) -> Result<&str> {
         self.phishing_base_url.as_deref().ok_or_else(|| {
             Error::Config(
-                "phishing takedown base URL is not configured. Set it with: secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1"
+                "phishing takedown base URL is not configured. Set it with: secops configure phishing-base-url https://submit.auscert.org.au/api/v1"
                     .into(),
             )
         })
@@ -129,7 +128,7 @@ impl Config {
     pub fn require_sias_base(&self) -> Result<&str> {
         self.sias_base_url.as_deref().ok_or_else(|| {
             Error::Config(
-                "Sensitive Information Alerts base URL is not configured. Set it with: secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1"
+                "Sensitive Information Alerts base URL is not configured. Set it with: secops configure sias-base-url https://sia.auscert.org.au/api/v1"
                     .into(),
             )
         })
