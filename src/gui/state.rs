@@ -1149,8 +1149,14 @@ impl App {
     fn start_msin_search(&mut self) -> Action {
         if let Err(err) = self.msin_query.validate() {
             let text = err.to_string();
-            let field = if text.contains("page_size") || text.contains("page ") {
+            let field = if text.contains("page_size") {
+                "FILTERS"
+            } else if text.contains("page minimum") {
                 "PAGE"
+            } else if text.contains("severity") {
+                "SEVERITY"
+            } else if text.contains("search_field") {
+                "SEARCH"
             } else {
                 "FILTERS"
             };

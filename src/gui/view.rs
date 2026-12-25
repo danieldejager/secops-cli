@@ -586,10 +586,13 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
     } else if app.visible_malurl().is_empty() && app.malurl_load.loaded {
         y = draw_banner(c, y, "The feed returned no URLs.", c.t.base);
     }
-    c.field(y, "DAYS", &app.malurl_days.to_string());
-    c.field(y + 1, "FILE TYPE", &app.malurl_type);
+    let days = app.malurl_days.to_string();
+    c.field(y, "DAYS", &days);
+    let mut extra = draw_field_error(c, y, app, "DAYS", &days);
+    c.field(y + 1 + extra, "FILE TYPE", &app.malurl_type);
+    extra += draw_field_error(c, y + 1 + extra, app, "FILE TYPE", &app.malurl_type);
     c.field(
-        y + 2,
+        y + 2 + extra,
         "FETCHED",
         if app.malurl_when.is_empty() {
             "not loaded"
@@ -598,7 +601,7 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         },
     );
     c.field(
-        y + 3,
+        y + 3 + extra,
         "FILTER",
         if app.filter.is_empty() {
             "(none)"
@@ -607,8 +610,7 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         },
     );
     let rows = app.visible_malurl();
-    draw_field_error(c, y, app, "DAYS");
-    draw_list(c, h, y + 4, &rows, app.sel, "URLS");
+    draw_list(c, h, y + 4 + extra, &rows, app.sel, "URLS");
 }
 
 fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
@@ -646,38 +648,32 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
     } else if rows.is_empty() {
         y = draw_banner(c, y, "The search returned no MSINs.", c.t.base);
     }
-    c.field(y, "SEVERITY", &app.msin_query.severity.join(","));
-    c.field(
-        y + 1,
-        "SEARCH",
-        &format!(
-            "{} {}",
-            app.msin_query.search_field, app.msin_query.search_string
-        ),
+    let severity = app.msin_query.severity.join(",");
+    c.field(y, "SEVERITY", &severity);
+    let mut extra = draw_field_error(c, y, app, "SEVERITY", &severity);
+    let search = format!(
+        "{} {}",
+        app.msin_query.search_field, app.msin_query.search_string
     );
-    c.field(
-        y + 2,
-        "FILTERS",
-        &format!(
-            "{}  age {}  {} {}  size {}",
-            app.msin_query.include_exclude,
-            app.msin_query.age_filter,
-            app.msin_query.sort_by,
-            app.msin_query.order,
-            app.msin_query.page_size
-        ),
+    c.field(y + 1 + extra, "SEARCH", &search);
+    extra += draw_field_error(c, y + 1 + extra, app, "SEARCH", &search);
+    let filters = format!(
+        "{}  age {}  {} {}  size {}",
+        app.msin_query.include_exclude,
+        app.msin_query.age_filter,
+        app.msin_query.sort_by,
+        app.msin_query.order,
+        app.msin_query.page_size
     );
-    c.field(
-        y + 3,
-        "PAGE",
-        &format!(
-            "{} of {}  total {}",
-            app.msin_page, app.msin_total_pages, app.msin_total_count
-        ),
+    c.field(y + 2 + extra, "FILTERS", &filters);
+    extra += draw_field_error(c, y + 2 + extra, app, "FILTERS", &filters);
+    let page = format!(
+        "{} of {}  total {}",
+        app.msin_page, app.msin_total_pages, app.msin_total_count
     );
-    draw_field_error(c, y + 2, app, "FILTERS");
-    draw_field_error(c, y + 3, app, "PAGE");
-    draw_list(c, h, y + 4, &rows, app.sel, "MSINS");
+    c.field(y + 3 + extra, "PAGE", &page);
+    extra += draw_field_error(c, y + 3 + extra, app, "PAGE", &page);
+    draw_list(c, h, y + 4 + extra, &rows, app.sel, "MSINS");
 }
 
 fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -760,28 +756,19 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         None => "any",
     };
     c.field(y, "ISACTIONED", actioned);
-    c.field(
-        y + 1,
-        "DATES",
-        &format!("{} {}", app.sia_query.start_date, app.sia_query.end_date),
-    );
-    c.field(
-        y + 2,
-        "SORT",
-        if app.sia_query.sort.is_empty() {
-            "(default)"
-        } else {
-            &app.sia_query.sort
-        },
-    );
-    c.field(
-        y + 3,
-        "PAGE",
-        &format!("{}  size {}", app.sia_query.page, app.sia_query.page_size),
-    );
-    draw_field_error(c, y + 1, app, "DATES");
-    draw_field_error(c, y + 3, app, "PAGE");
-    draw_list(c, h, y + 4, &rows, app.sel, "ALERTS");
+    let dates = format!("{} {}", app.sia_query.start_date, app.sia_query.end_date);
+    c.field(y + 1, "DATES", &dates);
+    let mut extra = draw_field_error(c, y + 1, app, "DATES", &dates);
+    let sort = if app.sia_query.sort.is_empty() {
+        "(default)".to_string()
+    } else {
+        app.sia_query.sort.clone()
+    };
+    c.field(y + 2 + extra, "SORT", &sort);
+    let page = format!("{}  size {}", app.sia_query.page, app.sia_query.page_size);
+    c.field(y + 3 + extra, "PAGE", &page);
+    extra += draw_field_error(c, y + 3 + extra, app, "PAGE", &page);
+    draw_list(c, h, y + 4 + extra, &rows, app.sel, "ALERTS");
 }
 
 fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -821,8 +808,9 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
         y = draw_banner(c, y, "No local submissions.", c.t.base);
     }
     c.field(y, "CLASS", &app.phishing.classification);
+    let mut extra = draw_field_error(c, y, app, "CLASS", &app.phishing.classification);
     c.field(
-        y + 1,
+        y + 1 + extra,
         "RESPONSE",
         if app.phishing.response_required {
             "true"
@@ -830,20 +818,19 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
             "false"
         },
     );
-    c.field(y + 2, "COMMENT", &app.phishing.comment);
-    c.field(y + 3, "PRIMARY", &app.phishing.primary_json);
-    c.field(y + 4, "RELATED", &app.phishing.related_json);
-    c.field(y + 5, "PAYLOAD", &app.phishing_payload_path);
-    draw_field_error(c, y + 3, app, "PRIMARY");
-    draw_field_error(c, y + 4, app, "RELATED");
-    draw_field_error(c, y, app, "CLASS");
+    c.field(y + 2 + extra, "COMMENT", &app.phishing.comment);
+    c.field(y + 3 + extra, "PRIMARY", &app.phishing.primary_json);
+    extra += draw_field_error(c, y + 3 + extra, app, "PRIMARY", &app.phishing.primary_json);
+    c.field(y + 4 + extra, "RELATED", &app.phishing.related_json);
+    extra += draw_field_error(c, y + 4 + extra, app, "RELATED", &app.phishing.related_json);
+    c.field(y + 5 + extra, "PAYLOAD", &app.phishing_payload_path);
     c.text(
-        y + 6,
+        y + 6 + extra,
         "LOCAL SUBMISSIONS (not an AusCert status)",
         c.t.label,
     );
     let rows = app.takedowns.clone();
-    draw_list(c, h, y + 7, &rows, app.sel, "LOCAL");
+    draw_list(c, h, y + 7 + extra, &rows, app.sel, "LOCAL");
     if !app.phishing_result.is_empty() {
         c.text(h - 7, &app.phishing_result, c.t.value);
     }
@@ -900,14 +887,14 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
         modes.get(app.misp_mode).copied().unwrap_or("version"),
     );
     c.field(y + 1, "ID", &app.misp_id);
-    c.field(y + 2, "VALUE", &app.misp_search.value);
+    let extra = draw_field_error(c, y + 1, app, "ID", &app.misp_id);
+    c.field(y + 2 + extra, "VALUE", &app.misp_search.value);
     c.field(
-        y + 3,
+        y + 3 + extra,
         "TYPE/CAT",
         &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
     );
-    draw_field_error(c, y + 1, app, "ID");
-    draw_list(c, h, y + 4, &rows, app.sel, "RESULTS");
+    draw_list(c, h, y + 4 + extra, &rows, app.sel, "RESULTS");
 }
 
 fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
@@ -964,8 +951,27 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
             c.w - 4,
         );
     }
-    draw_field_error(c, 3 + app.field as u16, app, "CONFIG");
-    for y in 11..h - 6 {
+    let mut config_value = app
+        .config_values
+        .get(app.field)
+        .cloned()
+        .unwrap_or_default();
+    if app.editing && matches!(app.field, 0 | 2) {
+        config_value = "*".repeat(config_value.chars().count());
+    }
+    if setting_from_env(crate::gui::state::config_field_name(app.field)) {
+        config_value = format!("{config_value}  (from environment variable)");
+    }
+    let extra = draw_field_error_on(
+        c,
+        3 + app.field as u16,
+        app,
+        "CONFIG",
+        &config_value,
+        Some(11),
+    );
+    let start = if extra == 0 { 11 } else { 12 };
+    for y in start..h - 6 {
         c.sides(y);
     }
 }
@@ -979,17 +985,39 @@ fn draw_activity(c: &mut Canvas, h: u16, app: &App) {
     draw_list(c, h, 4, &app.activity_lines, app.sel, "LOG");
 }
 
-fn draw_field_error(c: &mut Canvas, y: u16, app: &App, field: &str) {
+fn draw_field_error(c: &mut Canvas, y: u16, app: &App, field: &str, value: &str) -> u16 {
+    draw_field_error_on(c, y, app, field, value, None)
+}
+
+fn draw_field_error_on(
+    c: &mut Canvas,
+    y: u16,
+    app: &App,
+    field: &str,
+    value: &str,
+    overflow_y: Option<u16>,
+) -> u16 {
     if app.field_error_on.as_deref() != Some(field) {
-        return;
+        return 0;
     }
     let Some(message) = app.field_error.as_deref() else {
-        return;
+        return 0;
     };
-    let x =
-        c.w.saturating_sub(2 + message.chars().count() as u16)
-            .max(16);
-    put(c.buf, x, y, message, c.t.error, c.w.saturating_sub(1 + x));
+    let value_end = 16 + value.chars().count() as u16;
+    let start = value_end.saturating_add(2);
+    let room = c.w.saturating_sub(1).saturating_sub(start);
+    if message.chars().count() as u16 <= room && start < c.w.saturating_sub(1) {
+        put(c.buf, start, y, message, c.t.error, room);
+        0
+    } else {
+        let next = overflow_y.unwrap_or(y + 1);
+        if next < c.buf.area.height.saturating_sub(6) {
+            c.text(next, message, c.t.error);
+            1
+        } else {
+            0
+        }
+    }
 }
 
 fn draw_list(c: &mut Canvas, h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
@@ -1583,15 +1611,44 @@ mod tests {
         app.on_key(ratatui::crossterm::event::KeyEvent::from(
             ratatui::crossterm::event::KeyCode::Char('s'),
         ));
+        assert_eq!(app.field_error_on.as_deref(), Some("FILTERS"));
         let b = render_to(&mut app, 80, 24);
         let text = all_text(&b);
         assert!(
             text.contains("page_size must be between 1 and 100"),
             "{text}"
         );
-        assert!(
-            app.field_error_on.as_deref() == Some("PAGE")
-                || app.field_error_on.as_deref() == Some("FILTERS")
-        );
+        let filters = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|row| row.contains("FILTERS"))
+            .expect("FILTERS row");
+        assert!(filters.contains("size 0"), "{filters}");
+        assert!(!filters.contains("totainvalid"), "{text}");
+        let page = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|row| row.contains("PAGE"))
+            .expect("PAGE row");
+        assert!(page.contains("1 of"), "{page}");
+        assert!(!page.contains("page_size must"), "{page}");
+    }
+
+    #[test]
+    fn file_type_error_stays_beside_the_value() {
+        let mut app = app();
+        app.screen = Screen::Malurl;
+        app.malurl_type = "bad".into();
+        let _ = app.on_key(ratatui::crossterm::event::KeyEvent::from(
+            ratatui::crossterm::event::KeyCode::Enter,
+        ));
+        assert_eq!(app.field_error_on.as_deref(), Some("FILE TYPE"));
+        let b = render_to(&mut app, 80, 24);
+        let text = all_text(&b);
+        let row = (0..24)
+            .map(|y| row_text(&b, y))
+            .find(|line| line.contains("FILE TYPE"))
+            .expect("FILE TYPE row");
+        assert!(row.contains("bad"), "{row}");
+        assert!(text.contains("fileType must be txt, stix or xml"), "{text}");
+        assert!(!row.contains("bafileType"), "{row}");
     }
 }

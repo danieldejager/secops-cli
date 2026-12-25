@@ -349,11 +349,11 @@ fn tls_stream(
 }
 
 fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
-    let text = String::from_utf8_lossy(raw);
-    let header_end = text
-        .find("\r\n\r\n")
+    let header_end = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
         .ok_or_else(|| Error::message("request cancelled"))?;
-    let (head, body) = raw.split_at(header_end + 4);
+    let (head, rest) = raw.split_at(header_end + 4);
     let head = String::from_utf8_lossy(head);
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or("");
@@ -365,19 +365,68 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
         .ok_or_else(|| Error::message("request failed: bad status line"))?;
     let reason = parts.next().unwrap_or("").to_string();
     let mut retry_after = None;
+    let mut chunked = false;
+    let mut content_length = None;
     for line in lines {
         if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
             if name.eq_ignore_ascii_case("retry-after") {
-                retry_after = Some(value.trim().to_string());
+                retry_after = Some(value.to_string());
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                chunked = value
+                    .split(',')
+                    .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.parse::<usize>().ok();
             }
         }
     }
+    let body = if chunked {
+        decode_chunked(rest)?
+    } else if let Some(length) = content_length {
+        rest.get(..length.min(rest.len())).unwrap_or(rest).to_vec()
+    } else {
+        rest.to_vec()
+    };
     Ok(HttpResponse {
         status,
         reason,
-        body: body.to_vec(),
+        body,
         retry_after,
     })
+}
+
+fn decode_chunked(raw: &[u8]) -> Result<Vec<u8>> {
+    let mut index = 0;
+    let mut body = Vec::new();
+    loop {
+        let line_end = raw[index..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .ok_or_else(|| Error::message("request failed: incomplete chunked body"))?;
+        let line = &raw[index..index + line_end];
+        let size_text = line.split(|byte| *byte == b';').next().unwrap_or(line);
+        let size_text = std::str::from_utf8(size_text)
+            .map_err(|_| Error::message("request failed: bad chunk size"))?
+            .trim();
+        let size = usize::from_str_radix(size_text, 16)
+            .map_err(|_| Error::message("request failed: bad chunk size"))?;
+        index += line_end + 2;
+        if size == 0 {
+            return Ok(body);
+        }
+        let end = index
+            .checked_add(size)
+            .ok_or_else(|| Error::message("request failed: chunked body is too large"))?;
+        if end + 2 > raw.len() || &raw[end..end + 2] != b"\r\n" {
+            return Err(Error::message("request failed: incomplete chunked body"));
+        }
+        if body.len().saturating_add(size) > 32 * 1024 * 1024 {
+            return Err(Error::message("request failed: chunked body is too large"));
+        }
+        body.extend_from_slice(&raw[index..end]);
+        index = end + 2;
+    }
 }
 
 fn refuse_redirect(response: HttpResponse) -> Result<HttpResponse> {
@@ -533,5 +582,61 @@ mod cancel_tests {
         );
         let text = result.unwrap_err().to_string();
         assert!(!text.contains("placeholder-portal-key"));
+    }
+
+    fn serve_once(response: &'static [u8]) -> std::net::SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(response);
+            }
+        });
+        addr
+    }
+
+    fn gui_get(addr: std::net::SocketAddr) -> HttpResponse {
+        set_gui_cancel(Some(CancelSlot::new()));
+        let client = PortalClient::new("placeholder-portal-key");
+        let result = client.get(&format!("http://{addr}/combo-1-txt"));
+        set_gui_cancel(None);
+        result.expect("loopback response")
+    }
+
+    #[test]
+    fn chunked_body_is_decoded_before_use() {
+        let addr = serve_once(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n16\r\nhttp://evil.example/a\n\r\n0\r\n\r\n",
+        );
+        let response = gui_get(addr);
+        assert_eq!(response.body_text(), "http://evil.example/a\n");
+        assert!(!response.body_text().contains("\n16\n"));
+        assert_ne!(response.body_text().lines().count(), 3);
+    }
+
+    #[test]
+    fn chunked_body_ignores_chunk_extensions() {
+        let addr = serve_once(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n16;foo=bar\r\nhttp://evil.example/a\n\r\n0;end\r\n\r\n",
+        );
+        let response = gui_get(addr);
+        assert_eq!(response.body_text(), "http://evil.example/a\n");
+    }
+
+    #[test]
+    fn content_length_body_is_unchanged() {
+        let addr =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\nhttp://evil.example/a\n");
+        let response = gui_get(addr);
+        assert_eq!(response.body_text(), "http://evil.example/a\n");
+    }
+
+    #[test]
+    fn body_without_length_or_chunked_reads_until_close() {
+        let addr = serve_once(b"HTTP/1.1 200 OK\r\n\r\nhttp://evil.example/a\n");
+        let response = gui_get(addr);
+        assert_eq!(response.body_text(), "http://evil.example/a\n");
     }
 }
