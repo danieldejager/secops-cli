@@ -72,6 +72,7 @@ pub fn run() -> Result<()> {
     let mut malurl_cache: HashMap<String, (String, String)> = HashMap::new();
     let mut malurl_limit = RateLimit::malurl();
     let mut msin_limit = RateLimit::msin();
+    let mut app_cancel: Option<crate::http::CancelSlot> = None;
 
     loop {
         terminal
@@ -84,7 +85,14 @@ pub fn run() -> Result<()> {
             if let Event::Key(k) = event::read()
                 .map_err(|e| crate::error::Error::message(format!("terminal error: {e}")))?
             {
+                let was_loading = app.loading;
                 action = app.on_key(k);
+                if was_loading && !app.loading {
+                    crate::http::cancel_active_request();
+                    if let Some(slot) = &app_cancel {
+                        slot.cancel();
+                    }
+                }
             }
         }
         if action == Action::None {
@@ -106,7 +114,7 @@ pub fn run() -> Result<()> {
             }
             Action::SaveConfig => {
                 if let Err(err) = app.apply_config_edit() {
-                    app.error(err);
+                    app.field_invalid("CONFIG", err);
                 }
             }
             Action::Export { json, include_cred } => match do_export(&app, json, include_cred) {
@@ -141,10 +149,14 @@ pub fn run() -> Result<()> {
                 let query_msin = app.msin_query.clone();
                 let query_sia = app.sia_query.clone();
                 let search = app.misp_search.clone();
+                let cancel = crate::http::CancelSlot::new();
+                app_cancel = Some(cancel.clone());
                 std::thread::spawn(move || {
+                    crate::http::set_gui_cancel(Some(cancel));
                     let secrets = api::secrets_of(&config);
                     let refs: Vec<&str> = secrets.iter().map(String::as_str).collect();
                     let result = run_fetch(&config, &kind, &query_msin, &query_sia, &search, &refs);
+                    crate::http::set_gui_cancel(None);
                     let _ = tx.send(result_for(id, kind, result));
                 });
             }
@@ -153,10 +165,14 @@ pub fn run() -> Result<()> {
                 let id = app.request_id;
                 let config = app.config.clone();
                 let tx = tx.clone();
+                let cancel = crate::http::CancelSlot::new();
+                app_cancel = Some(cancel.clone());
                 std::thread::spawn(move || {
+                    crate::http::set_gui_cancel(Some(cancel));
                     let secrets = api::secrets_of(&config);
                     let refs: Vec<&str> = secrets.iter().map(String::as_str).collect();
                     let result = run_write(&config, &kind, &refs);
+                    crate::http::set_gui_cancel(None);
                     let _ = tx.send(WorkResult::Write { id, kind, result });
                 });
             }
@@ -648,6 +664,7 @@ fn start_sia_reload(app: &mut App, tx: &mpsc::Sender<WorkResult>) {
     let query_sia = app.sia_query.clone();
     app.loading_msg("Reloading from the server...");
     std::thread::spawn(move || {
+        crate::http::set_gui_cancel(Some(crate::http::CancelSlot::new()));
         let secrets = api::secrets_of(&config);
         let refs: Vec<&str> = secrets.iter().map(String::as_str).collect();
         let result = run_fetch(

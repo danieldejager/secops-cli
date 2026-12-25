@@ -70,6 +70,21 @@ fn help_lists_examples_and_commands() {
 
     let output = harness.run(&["configure", "status", "help"], &[]);
     assert!(output.status.success(), "{}", stderr(&output));
+
+    let output = harness.run(&["configure", "phishing-base-url", "--help"], &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(
+        text.contains("https://submit.auscert.org.au/api/v1"),
+        "{text}"
+    );
+    assert!(!text.contains("does not show a host"), "{text}");
+
+    let output = harness.run(&["configure", "sias-base-url", "--help"], &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("https://sia.auscert.org.au/api/v1"), "{text}");
+    assert!(!text.contains("does not show a host"), "{text}");
 }
 
 #[test]

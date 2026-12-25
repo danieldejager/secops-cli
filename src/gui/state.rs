@@ -159,6 +159,8 @@ pub struct App {
     pub previous: Screen,
     pub nav_stack: Vec<Screen>,
     pub overlay: Overlay,
+    pub field_error: Option<String>,
+    pub field_error_on: Option<String>,
     pub status: String,
     pub status_kind: StatusKind,
     pub page_rows: usize,
@@ -234,6 +236,8 @@ impl App {
             previous: Screen::Dashboard,
             nav_stack: Vec::new(),
             overlay: Overlay::None,
+            field_error: None,
+            field_error_on: None,
             status: "Q quits. ESC goes back from other screens.".into(),
             status_kind: StatusKind::Info,
             page_rows: 8,
@@ -310,6 +314,36 @@ impl App {
     pub fn error(&mut self, text: impl Into<String>) {
         self.status = text.into();
         self.status_kind = StatusKind::Error;
+    }
+
+    pub fn field_invalid(&mut self, field: &str, text: impl Into<String>) {
+        let text = text.into();
+        self.field_error = Some(text.clone());
+        self.field_error_on = Some(field.to_string());
+        self.error(text);
+    }
+
+    pub fn clear_field_error(&mut self) {
+        self.field_error = None;
+        self.field_error_on = None;
+    }
+
+    pub fn screen_status(&self) -> String {
+        match self.overlay {
+            Overlay::Help => "Help for this screen. ENTER opens the guide library.".into(),
+            Overlay::Guides => "Guide library. ENTER opens a guide.".into(),
+            Overlay::GuideView => {
+                let title = crate::docs::GUIDES
+                    .get(self.guide_sel)
+                    .map(|guide| guide.title)
+                    .unwrap_or("guide");
+                format!("Guide: {title}. UP/DOWN scroll, / search, ESC back to the library.")
+            }
+            _ => match self.screen {
+                Screen::Dashboard => "Q quits. ESC goes back from other screens.".into(),
+                other => format!("{}  F1 help", other.title()),
+            },
+        }
     }
 
     pub fn loading_msg(&mut self, text: impl Into<String>) {
@@ -617,7 +651,8 @@ impl App {
         match code {
             KeyCode::Esc => {
                 self.overlay = Overlay::None;
-                self.info("");
+                let status = self.screen_status();
+                self.info(status);
             }
             KeyCode::Enter => {
                 self.overlay = Overlay::Guides;
@@ -643,6 +678,7 @@ impl App {
         match code {
             KeyCode::Esc => {
                 self.overlay = Overlay::Help;
+                self.info("Help for this screen. ENTER opens the guide library.");
             }
             KeyCode::Enter => {
                 self.overlay = Overlay::GuideView;
@@ -929,12 +965,15 @@ impl App {
     }
 
     fn start_malurl(&mut self, refresh: bool) -> Action {
-        if crate::validate::validate_days(self.malurl_days).is_err()
-            || crate::validate::validate_file_type(&self.malurl_type).is_err()
-        {
-            self.error("days must be 1 or 7 and fileType must be txt, stix or xml");
+        if crate::validate::validate_days(self.malurl_days).is_err() {
+            self.field_invalid("DAYS", "days must be 1 or 7");
             return Action::None;
         }
+        if crate::validate::validate_file_type(&self.malurl_type).is_err() {
+            self.field_invalid("FILE TYPE", "fileType must be txt, stix or xml");
+            return Action::None;
+        }
+        self.clear_field_error();
         if self.service_state("malurl") != "configured" {
             self.error("Malicious URL is not configured. Open F8 Configuration.");
             return Action::None;
@@ -1109,9 +1148,16 @@ impl App {
 
     fn start_msin_search(&mut self) -> Action {
         if let Err(err) = self.msin_query.validate() {
-            self.error(err.to_string());
+            let text = err.to_string();
+            let field = if text.contains("page_size") || text.contains("page ") {
+                "PAGE"
+            } else {
+                "FILTERS"
+            };
+            self.field_invalid(field, text);
             return Action::None;
         }
+        self.clear_field_error();
         if self.service_state("msin") != "configured" {
             self.error("MSIN is not configured. Open F8 Configuration.");
             return Action::None;
@@ -1235,9 +1281,16 @@ impl App {
             return Action::None;
         }
         if let Err(err) = self.sia_query.validate() {
-            self.error(err.to_string());
+            let text = err.to_string();
+            let field = if text.contains("page") || text.contains("pageSize") {
+                "PAGE"
+            } else {
+                "DATES"
+            };
+            self.field_invalid(field, text);
             return Action::None;
         }
+        self.clear_field_error();
         self.loading_msg("Loading Sensitive Information Alerts...");
         Action::Fetch(FetchKind::SiaList)
     }
@@ -1449,7 +1502,7 @@ impl App {
                 Err(_) => match self.phishing.to_body() {
                     Ok(value) => value,
                     Err(err) => {
-                        self.error(err.to_string());
+                        self.field_invalid("PRIMARY", err.to_string());
                         return Action::None;
                     }
                 },
@@ -1458,7 +1511,15 @@ impl App {
             match self.phishing.to_body() {
                 Ok(value) => value,
                 Err(err) => {
-                    self.error(err.to_string());
+                    let text = err.to_string();
+                    let field = if text.contains("related") {
+                        "RELATED"
+                    } else if text.contains("primary") {
+                        "PRIMARY"
+                    } else {
+                        "CLASS"
+                    };
+                    self.field_invalid(field, text);
                     return Action::None;
                 }
             }
@@ -1547,7 +1608,7 @@ impl App {
             1 => FetchKind::MispEvents,
             2 => {
                 if let Err(err) = crate::validate::validate_misp_id(&self.misp_id, "eventId") {
-                    self.error(err.to_string());
+                    self.field_invalid("ID", err.to_string());
                     return Action::None;
                 }
                 FetchKind::MispEvent {
@@ -1556,7 +1617,7 @@ impl App {
             }
             3 => {
                 if let Err(err) = crate::validate::validate_misp_id(&self.misp_id, "attributeId") {
-                    self.error(err.to_string());
+                    self.field_invalid("ID", err.to_string());
                     return Action::None;
                 }
                 FetchKind::MispAttribute {
@@ -1565,14 +1626,14 @@ impl App {
             }
             4 => {
                 if let Err(err) = self.misp_search.to_body() {
-                    self.error(err.to_string());
+                    self.field_invalid("ID", err.to_string());
                     return Action::None;
                 }
                 FetchKind::MispAttrSearch
             }
             _ => {
                 if let Err(err) = self.misp_search.to_body() {
-                    self.error(err.to_string());
+                    self.field_invalid("ID", err.to_string());
                     return Action::None;
                 }
                 FetchKind::MispEventSearch
@@ -1961,9 +2022,20 @@ mod tests {
         app.on_key(key(KeyCode::F(4)));
         app.on_key(key(KeyCode::F(1)));
         assert_eq!(app.overlay, Overlay::Help);
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.overlay, Overlay::Guides);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.overlay, Overlay::Help);
+        assert!(
+            app.status.contains("Help for this screen"),
+            "{}",
+            app.status
+        );
         app.on_key(key(KeyCode::Esc));
         assert_eq!(app.overlay, Overlay::None);
         assert_eq!(app.screen, Screen::Msin);
+        assert!(!app.status.is_empty());
+        assert!(app.status.contains("MSINS"), "{}", app.status);
 
         app.editing = true;
         app.on_key(key(KeyCode::Esc));

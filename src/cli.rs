@@ -130,19 +130,19 @@ pub enum ConfigureCommand {
 
     /// Store the phishing takedown API base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure phishing-base-url https://takedown.example.test/api"
+        after_long_help = "Examples:\n  secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1"
     )]
     PhishingBaseUrl {
-        /// Base URL that POST /submit is joined to. The published guide does not show a host
+        /// Base URL that POST /submit is joined to. OpenAPI host: https://submit.auscert.org.au/api/v1. Not a silent default
         url: String,
     },
 
     /// Store the Sensitive Information Alerts API base URL
     #[command(
-        after_long_help = "Examples:\n  secops-cli configure sias-base-url https://sias.example.test/api"
+        after_long_help = "Examples:\n  secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1"
     )]
     SiasBaseUrl {
-        /// Base URL that /sias paths are joined to. The published guide does not show a host
+        /// Base URL that /sias paths are joined to. OpenAPI host: https://sia.auscert.org.au/api/v1. Not a silent default
         url: String,
     },
 

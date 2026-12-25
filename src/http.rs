@@ -1,5 +1,8 @@
 use crate::error::{Error, Result};
-use std::io::Read;
+use std::cell::RefCell;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const USER_AGENT: &str = "secops-cli/0.1.0";
@@ -82,6 +85,64 @@ impl MispClient {
     }
 }
 
+/// Socket handle for one GUI request. ESC shuts the socket down so the
+/// in-flight call stops instead of waiting for the timeout.
+#[derive(Clone, Default)]
+pub struct CancelSlot {
+    stream: Arc<Mutex<Option<TcpStream>>>,
+}
+
+impl CancelSlot {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        if let Ok(guard) = self.stream.lock() {
+            if let Some(stream) = guard.as_ref() {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        }
+    }
+
+    fn remember(&self, stream: &TcpStream) {
+        if let (Ok(clone), Ok(mut guard)) = (stream.try_clone(), self.stream.lock()) {
+            *guard = Some(clone);
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut guard) = self.stream.lock() {
+            *guard = None;
+        }
+    }
+}
+
+thread_local! {
+    static GUI_CANCEL: RefCell<Option<CancelSlot>> = const { RefCell::new(None) };
+}
+
+pub fn set_gui_cancel(slot: Option<CancelSlot>) {
+    if let Ok(mut active) = ACTIVE_CANCEL.lock() {
+        *active = slot.clone();
+    }
+    GUI_CANCEL.with(|cell| *cell.borrow_mut() = slot);
+}
+
+pub fn cancel_active_request() {
+    if let Ok(active) = ACTIVE_CANCEL.lock() {
+        if let Some(slot) = active.as_ref() {
+            slot.cancel();
+        }
+    }
+}
+
+static ACTIVE_CANCEL: Mutex<Option<CancelSlot>> = Mutex::new(None);
+
+fn current_cancel() -> Option<CancelSlot> {
+    GUI_CANCEL.with(|cell| cell.borrow().clone())
+}
+
 fn agent() -> ureq::Agent {
     // Do not follow redirects. A redirect to another host must never receive
     // API-Key or Authorization.
@@ -92,6 +153,9 @@ fn agent() -> ureq::Agent {
 }
 
 fn send(request: ureq::Request) -> Result<HttpResponse> {
+    if current_cancel().is_some() {
+        return cancellable_exchange("GET", request.url(), request_headers(&request), None);
+    }
     match request.call() {
         Ok(response) => refuse_redirect(read_response(response)?),
         Err(ureq::Error::Status(_, response)) => {
@@ -105,6 +169,15 @@ fn send(request: ureq::Request) -> Result<HttpResponse> {
 }
 
 fn send_json(request: ureq::Request, body: &serde_json::Value) -> Result<HttpResponse> {
+    if current_cancel().is_some() {
+        let payload = serde_json::to_vec(body)?;
+        return cancellable_exchange(
+            "POST",
+            request.url(),
+            request_headers(&request),
+            Some(payload),
+        );
+    }
     match request.send_json(body) {
         Ok(response) => refuse_redirect(read_response(response)?),
         Err(ureq::Error::Status(_, response)) => {
@@ -115,6 +188,196 @@ fn send_json(request: ureq::Request, body: &serde_json::Value) -> Result<HttpRes
             Err(Error::message(format!("request failed: {transport}")))
         }
     }
+}
+
+fn request_headers(request: &ureq::Request) -> Vec<(String, String)> {
+    request
+        .header_names()
+        .into_iter()
+        .filter_map(|name| request.header(&name).map(|value| (name, value.to_string())))
+        .collect()
+}
+
+fn cancellable_exchange(
+    method: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+) -> Result<HttpResponse> {
+    let cancel = current_cancel();
+    let result = cancellable_exchange_inner(method, url, headers, body, cancel.as_ref());
+    if let Some(slot) = cancel {
+        slot.clear();
+    }
+    result
+}
+
+fn cancellable_exchange_inner(
+    method: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    cancel: Option<&CancelSlot>,
+) -> Result<HttpResponse> {
+    let (scheme, host, port, path) = split_request_url(url)?;
+    let addr = (host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|err| Error::message(format!("request failed: {err}")))?
+        .next()
+        .ok_or_else(|| Error::message("request failed: host did not resolve"))?;
+    let tcp = TcpStream::connect_timeout(&addr, TIMEOUT)
+        .map_err(|err| Error::message(format!("request failed: {err}")))?;
+    tcp.set_read_timeout(Some(TIMEOUT))?;
+    tcp.set_write_timeout(Some(TIMEOUT))?;
+    if let Some(slot) = cancel {
+        slot.remember(&tcp);
+    }
+
+    let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("connection") {
+            continue;
+        }
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if let Some(payload) = &body {
+        request.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+    }
+    request.push_str("\r\n");
+
+    let mut raw = Vec::new();
+    if scheme == "https" {
+        let mut tls = tls_stream(tcp, &host)?;
+        tls.write_all(request.as_bytes())?;
+        if let Some(payload) = &body {
+            tls.write_all(payload)?;
+        }
+        tls.flush()?;
+        tls.take(32 * 1024 * 1024)
+            .read_to_end(&mut raw)
+            .map_err(|err| cancelled_or_io(err, cancel))?;
+    } else if scheme == "http" {
+        let mut plain = tcp;
+        plain.write_all(request.as_bytes())?;
+        if let Some(payload) = &body {
+            plain.write_all(payload)?;
+        }
+        plain.flush()?;
+        plain
+            .take(32 * 1024 * 1024)
+            .read_to_end(&mut raw)
+            .map_err(|err| cancelled_or_io(err, cancel))?;
+    } else {
+        return Err(Error::message(
+            "URL must start with https://, or http:// for loopback addresses",
+        ));
+    }
+
+    let response = parse_http_response(&raw)?;
+    if response.status >= 400 {
+        return Err(http_error(&response));
+    }
+    refuse_redirect(response)
+}
+
+fn split_request_url(url: &str) -> Result<(String, String, u16, String)> {
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| Error::message("invalid URL"))?;
+    let (hostport, path) = match rest.split_once('/') {
+        Some((hostport, path)) => (hostport, format!("/{path}")),
+        None => (rest, "/".to_string()),
+    };
+    let (host, port) = if let Some(inner) = hostport.strip_prefix('[') {
+        let (host, tail) = inner
+            .split_once(']')
+            .ok_or_else(|| Error::message("invalid URL host"))?;
+        let port = tail
+            .strip_prefix(':')
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(if scheme == "https" { 443 } else { 80 });
+        (host.to_string(), port)
+    } else if let Some((host, port)) = hostport.rsplit_once(':') {
+        let port = port
+            .parse()
+            .map_err(|_| Error::message("invalid URL port"))?;
+        (host.to_string(), port)
+    } else {
+        (
+            hostport.to_string(),
+            if scheme == "https" { 443 } else { 80 },
+        )
+    };
+    Ok((scheme.to_string(), host, port, path))
+}
+
+fn cancelled_or_io(err: std::io::Error, cancel: Option<&CancelSlot>) -> Error {
+    let _ = cancel;
+    if matches!(
+        err.kind(),
+        std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::Interrupted
+    ) {
+        Error::message("request cancelled")
+    } else {
+        Error::message(format!("request failed: {err}"))
+    }
+}
+
+#[allow(deprecated)]
+fn tls_stream(
+    tcp: TcpStream,
+    host: &str,
+) -> Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::ring::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()
+    .map_err(|err| Error::message(format!("request failed: {err}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|_| Error::message("invalid TLS server name"))?;
+    let conn = rustls::ClientConnection::new(Arc::new(config), name)
+        .map_err(|err| Error::message(format!("request failed: {err}")))?;
+    Ok(rustls::StreamOwned::new(conn, tcp))
+}
+
+fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
+    let text = String::from_utf8_lossy(raw);
+    let header_end = text
+        .find("\r\n\r\n")
+        .ok_or_else(|| Error::message("request cancelled"))?;
+    let (head, body) = raw.split_at(header_end + 4);
+    let head = String::from_utf8_lossy(head);
+    let mut lines = head.split("\r\n");
+    let status_line = lines.next().unwrap_or("");
+    let mut parts = status_line.splitn(3, ' ');
+    let _http = parts.next();
+    let status = parts
+        .next()
+        .and_then(|value| value.parse::<u16>().ok())
+        .ok_or_else(|| Error::message("request failed: bad status line"))?;
+    let reason = parts.next().unwrap_or("").to_string();
+    let mut retry_after = None;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("retry-after") {
+                retry_after = Some(value.trim().to_string());
+            }
+        }
+    }
+    Ok(HttpResponse {
+        status,
+        reason,
+        body: body.to_vec(),
+        retry_after,
+    })
 }
 
 fn refuse_redirect(response: HttpResponse) -> Result<HttpResponse> {
@@ -228,5 +491,47 @@ pub fn expect_success(response: HttpResponse, allowed: &[u16]) -> Result<HttpRes
         Ok(response)
     } else {
         Err(http_error(&response))
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn cancel_stops_a_waiting_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 1024];
+                let _ = stream.read(&mut buf);
+                thread::sleep(Duration::from_secs(8));
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        });
+        let slot = CancelSlot::new();
+        let slot_cancel = slot.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            slot_cancel.cancel();
+        });
+        set_gui_cancel(Some(slot));
+        let started = Instant::now();
+        let client = PortalClient::new("placeholder-portal-key");
+        let result = client.get(&format!("http://{addr}/slow"));
+        set_gui_cancel(None);
+        assert!(result.is_err(), "cancelled request should not succeed");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "cancel waited too long: {:?}",
+            started.elapsed()
+        );
+        let text = result.unwrap_err().to_string();
+        assert!(!text.contains("placeholder-portal-key"));
     }
 }

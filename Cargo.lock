@@ -1001,12 +1001,14 @@ dependencies = [
  "crossterm",
  "dirs",
  "ratatui",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 1.0.69",
  "toml",
  "ureq",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

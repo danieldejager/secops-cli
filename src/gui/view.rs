@@ -344,6 +344,12 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
         Overlay::Confirm => draw_confirm(&mut c, h, app),
         _ => draw_screen(&mut c, h, app),
     }
+    for y in 3..h - 6 {
+        let left = c.buf[(0, y)].symbol().to_string();
+        if left != "║" && left != "╠" && left != "╟" {
+            c.sides(y);
+        }
+    }
 
     let status_style = match app.status_kind {
         StatusKind::Info => t.value,
@@ -438,7 +444,7 @@ fn draw_banner(c: &mut Canvas, y: u16, text: &str, style: Style) -> u16 {
 fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
     c.text(3, "GUIDE LIBRARY", c.t.label);
     for (i, guide) in GUIDES.iter().enumerate() {
-        let y = 5 + i as u16;
+        let y = 4 + i as u16;
         if y >= h - 6 {
             break;
         }
@@ -453,7 +459,7 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
         }
         put(c.buf, 2, y, guide.title, style, c.w - 4);
     }
-    for y in (5 + GUIDES.len() as u16)..(h - 6) {
+    for y in (4 + GUIDES.len() as u16)..(h - 6) {
         c.sides(y);
     }
 }
@@ -601,7 +607,8 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         },
     );
     let rows = app.visible_malurl();
-    draw_list(c, h, y + 5, &rows, app.sel, "URLS");
+    draw_field_error(c, y, app, "DAYS");
+    draw_list(c, h, y + 4, &rows, app.sel, "URLS");
 }
 
 fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
@@ -668,7 +675,9 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
             app.msin_page, app.msin_total_pages, app.msin_total_count
         ),
     );
-    draw_list(c, h, y + 5, &rows, app.sel, "MSINS");
+    draw_field_error(c, y + 2, app, "FILTERS");
+    draw_field_error(c, y + 3, app, "PAGE");
+    draw_list(c, h, y + 4, &rows, app.sel, "MSINS");
 }
 
 fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -770,7 +779,9 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         "PAGE",
         &format!("{}  size {}", app.sia_query.page, app.sia_query.page_size),
     );
-    draw_list(c, h, y + 5, &rows, app.sel, "ALERTS");
+    draw_field_error(c, y + 1, app, "DATES");
+    draw_field_error(c, y + 3, app, "PAGE");
+    draw_list(c, h, y + 4, &rows, app.sel, "ALERTS");
 }
 
 fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -823,6 +834,9 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     c.field(y + 3, "PRIMARY", &app.phishing.primary_json);
     c.field(y + 4, "RELATED", &app.phishing.related_json);
     c.field(y + 5, "PAYLOAD", &app.phishing_payload_path);
+    draw_field_error(c, y + 3, app, "PRIMARY");
+    draw_field_error(c, y + 4, app, "RELATED");
+    draw_field_error(c, y, app, "CLASS");
     c.text(
         y + 6,
         "LOCAL SUBMISSIONS (not an AusCert status)",
@@ -892,7 +906,8 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
         "TYPE/CAT",
         &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
     );
-    draw_list(c, h, y + 5, &rows, app.sel, "RESULTS");
+    draw_field_error(c, y + 1, app, "ID");
+    draw_list(c, h, y + 4, &rows, app.sel, "RESULTS");
 }
 
 fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
@@ -949,7 +964,8 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
             c.w - 4,
         );
     }
-    for y in 12..h - 6 {
+    draw_field_error(c, 3 + app.field as u16, app, "CONFIG");
+    for y in 11..h - 6 {
         c.sides(y);
     }
 }
@@ -960,7 +976,20 @@ fn draw_activity(c: &mut Canvas, h: u16, app: &App) {
         "Local record only. Not evidence that AusCert acted.",
         c.t.label,
     );
-    draw_list(c, h, 5, &app.activity_lines, app.sel, "LOG");
+    draw_list(c, h, 4, &app.activity_lines, app.sel, "LOG");
+}
+
+fn draw_field_error(c: &mut Canvas, y: u16, app: &App, field: &str) {
+    if app.field_error_on.as_deref() != Some(field) {
+        return;
+    }
+    let Some(message) = app.field_error.as_deref() else {
+        return;
+    };
+    let x =
+        c.w.saturating_sub(2 + message.chars().count() as u16)
+            .max(16);
+    put(c.buf, x, y, message, c.t.error, c.w.saturating_sub(1 + x));
 }
 
 fn draw_list(c: &mut Canvas, h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
@@ -1466,6 +1495,22 @@ mod tests {
                 assert!(text.contains("ESC Back"), "{}", all_text(&b));
             }
             assert!(!all_text(&b).contains("placeholder-portal-key"));
+            for y in 3..h - 6 {
+                let row = row_text(&b, y);
+                let chars: Vec<char> = row.chars().collect();
+                assert_eq!(
+                    chars[0],
+                    '║',
+                    "missing left border row {y}:\n{}",
+                    all_text(&b)
+                );
+                assert_eq!(
+                    chars[chars.len() - 1],
+                    '║',
+                    "missing right border row {y}:\n{}",
+                    all_text(&b)
+                );
+            }
         }
         for overlay in [
             Overlay::Help,
@@ -1501,6 +1546,22 @@ mod tests {
                 _ => {}
             }
             assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
+            for y in 3..h - 6 {
+                let row = row_text(&b, y);
+                let chars: Vec<char> = row.chars().collect();
+                assert_eq!(
+                    chars[0],
+                    '║',
+                    "missing left border row {y}:\n{}",
+                    all_text(&b)
+                );
+                assert_eq!(
+                    chars[chars.len() - 1],
+                    '║',
+                    "missing right border row {y}:\n{}",
+                    all_text(&b)
+                );
+            }
         }
     }
 
@@ -1512,5 +1573,25 @@ mod tests {
     #[test]
     fn every_screen_renders_at_100x30() {
         render_every_screen(100, 30);
+    }
+
+    #[test]
+    fn validation_error_appears_beside_the_field() {
+        let mut app = app();
+        app.screen = Screen::Msin;
+        app.msin_query.page_size = 0;
+        app.on_key(ratatui::crossterm::event::KeyEvent::from(
+            ratatui::crossterm::event::KeyCode::Char('s'),
+        ));
+        let b = render_to(&mut app, 80, 24);
+        let text = all_text(&b);
+        assert!(
+            text.contains("page_size must be between 1 and 100"),
+            "{text}"
+        );
+        assert!(
+            app.field_error_on.as_deref() == Some("PAGE")
+                || app.field_error_on.as_deref() == Some("FILTERS")
+        );
     }
 }
