@@ -157,7 +157,7 @@ pub struct ConfirmState {
 pub struct App {
     pub screen: Screen,
     pub previous: Screen,
-    pub came_from: Screen,
+    pub nav_stack: Vec<Screen>,
     pub overlay: Overlay,
     pub status: String,
     pub status_kind: StatusKind,
@@ -232,7 +232,7 @@ impl App {
         let mut app = Self {
             screen: Screen::Dashboard,
             previous: Screen::Dashboard,
-            came_from: Screen::Dashboard,
+            nav_stack: Vec::new(),
             overlay: Overlay::None,
             status: "Q quits. ESC goes back from other screens.".into(),
             status_kind: StatusKind::Info,
@@ -495,7 +495,7 @@ impl App {
             return Action::None;
         }
         if self.screen != screen {
-            self.came_from = self.screen;
+            self.nav_stack.push(self.screen);
         }
         self.screen = screen;
         self.overlay = Overlay::None;
@@ -549,13 +549,8 @@ impl App {
                 self.info("Dashboard");
             }
             _ => {
-                let back = if self.came_from == self.screen {
-                    Screen::Dashboard
-                } else {
-                    self.came_from
-                };
+                let back = self.nav_stack.pop().unwrap_or(Screen::Dashboard);
                 self.screen = back;
-                self.came_from = Screen::Dashboard;
                 self.info(format!("Back to {}.", back.title()));
             }
         }
@@ -1934,6 +1929,22 @@ mod tests {
         app.on_key(key(KeyCode::Esc));
         assert_eq!(app.screen, Screen::Msin);
 
+        app.screen = Screen::Dashboard;
+        app.nav_stack.clear();
+        app.on_key(key(KeyCode::F(3)));
+        app.on_key(key(KeyCode::F(4)));
+        app.on_key(key(KeyCode::F(5)));
+        assert_eq!(app.screen, Screen::Sia);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Msin);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Malurl);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Dashboard);
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(app.screen, Screen::Dashboard);
+
+        app.on_key(key(KeyCode::F(4)));
         app.on_key(key(KeyCode::F(1)));
         assert_eq!(app.overlay, Overlay::Help);
         app.on_key(key(KeyCode::Esc));
