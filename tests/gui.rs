@@ -3,7 +3,8 @@ mod common;
 use common::{MockResponse, MockServer};
 use secops_cli::config::{Config, StoredConfig};
 use secops_cli::gui::api::{
-    action_sia_bulk, fetch_malurl, list_sia, search_msin, submit_phishing, MsinQuery, SiaQuery,
+    action_sia_bulk, fetch_malurl, list_sia, misp_events, search_msin, submit_phishing, MsinQuery,
+    SiaQuery,
 };
 use secops_cli::gui::state::{App, Overlay, Screen};
 use secops_cli::validate::validate_gui_url;
@@ -91,6 +92,30 @@ fn sia_bulk_207_lists_missing_ids() {
         result.missing,
         vec!["546af863-1a22-4a68-a0ee-f96b05c776bf".to_string()]
     );
+}
+
+#[test]
+fn misp_event_list_uses_bounded_rest_search() {
+    let server = MockServer::start(|req| {
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, "/events/restSearch");
+        assert_eq!(req.header("authorization"), Some("placeholder-misp-key"));
+        assert!(req.body.contains("\"limit\":50"), "{}", req.body);
+        assert!(req.body.contains("\"page\":1"), "{}", req.body);
+        MockResponse::json(
+            200,
+            r#"{"response":[{"Event":{"id":"15313","date":"2026-01-15","info":"example event"}}]}"#,
+        )
+    });
+    let config = config_for(&server.base_url);
+    let body = misp_events(&config).unwrap();
+    let rows = secops_cli::gui::api::misp_event_rows(&body);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "15313");
+    assert!(server
+        .requests()
+        .iter()
+        .all(|req| req.path != "/events" && req.method == "POST"));
 }
 
 #[test]

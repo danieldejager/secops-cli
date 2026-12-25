@@ -1,9 +1,10 @@
 use crate::cli::MispCommand;
 use crate::config::{normalize_base_url, Config};
 use crate::error::Result;
+use crate::gui::api::{misp_event_rows, MISP_EVENT_LIST_LIMIT};
 use crate::http::{join_url, parse_json, MispClient};
 use crate::output::{field, print_json, print_kv};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 pub fn run(command: MispCommand, config: &Config, json_out: bool) -> Result<()> {
     match command {
@@ -36,25 +37,30 @@ fn version(config: &Config, json_out: bool) -> Result<()> {
 
 fn events(config: &Config, json_out: bool) -> Result<()> {
     let (client, base) = client_and_base(config)?;
-    let response = client.get(&join_url(&base, "events"))?;
-    let body = parse_json(&response)?;
+    let body = json!({
+        "page": 1,
+        "limit": MISP_EVENT_LIST_LIMIT
+    });
+    let response = client.post_json(&join_url(&base, "events/restSearch"), &body)?;
+    let parsed = parse_json(&response)?;
     if json_out {
-        return print_json(&body);
+        return print_json(&parsed);
     }
-    if let Some(items) = body.as_array() {
-        println!("events: {}", items.len());
-        for item in items {
-            println!(
-                "  {}  {}  {}",
-                field(item, "id"),
-                field(item, "date"),
-                field(item, "info")
-            );
-        }
-        Ok(())
-    } else {
-        print_json(&body)
+    let items = misp_event_rows(&parsed);
+    println!(
+        "events: {} (page 1, limit {})",
+        items.len(),
+        MISP_EVENT_LIST_LIMIT
+    );
+    for item in items {
+        println!(
+            "  {}  {}  {}",
+            field(&item, "id"),
+            field(&item, "date"),
+            field(&item, "info")
+        );
     }
+    Ok(())
 }
 
 fn event(event_id: &str, config: &Config, json_out: bool) -> Result<()> {

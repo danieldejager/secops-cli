@@ -252,7 +252,7 @@ Authorisation: Authorization header. Accept and Content-Type may be application/
 
 Read endpoints used by this tool:
 GET /servers/getVersion
-GET /events
+POST /events/restSearch with page and limit, for the event list
 GET /events/view/{eventId}
 GET /attributes/view/{attributeId}
 POST /attributes/restSearch (read search)
@@ -271,7 +271,7 @@ last: events published within the last x amount of time, for example 5d or 12h o
 
 Other restSearch parameters exist in the guide and are not sent by this tool.
 
-GET /events sample fields include id, date, info, uuid, published, timestamp, threat_level_id.
+The event list uses POST /events/restSearch with page 1 and limit 50. GET /events is not used for the list, because that index can be too large to download. Sample event fields include id, date, info, uuid, published, timestamp, threat_level_id.
 GET /events/view/{eventId} sample wraps the event in Event.
 GET /attributes/view/{attributeId} sample wraps the attribute in Attribute and includes id, event_id, category, type, value, timestamp, Tag.
 GET /servers/getVersion sample includes version.
@@ -467,7 +467,7 @@ If the phishing base URL is not configured, this screen names PHISHING URL and t
 const MISP_HELP: &str = "\
 MISP
 
-Read-only. GET /servers/getVersion, GET /events, GET /events/view/{eventId}, GET /attributes/view/{attributeId}.
+Read-only. GET /servers/getVersion, GET /events/view/{eventId}, GET /attributes/view/{attributeId}. The event list uses POST /events/restSearch with page and limit.
 Attribute search POST /attributes/restSearch and event search POST /events/restSearch use value, type, category, tags, last, page and limit.
 A search POST is still a read. It does not create, change, publish or delete anything.
 No MISP write, publish, tag, sighting or admin action is available.

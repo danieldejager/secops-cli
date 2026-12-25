@@ -1628,7 +1628,19 @@ impl App {
         }
         let kind = match self.misp_mode {
             0 => FetchKind::MispVersion,
-            1 => FetchKind::MispEvents,
+            1 => {
+                if let Err(err) = self.misp_search.to_body() {
+                    self.field_invalid("PAGE", err.to_string());
+                    return Action::None;
+                }
+                if !self.misp_search.limit.is_empty()
+                    && self.misp_search.limit.parse::<u32>().unwrap_or(0) < 1
+                {
+                    self.field_invalid("PAGE", "limit must be at least 1 for the event list");
+                    return Action::None;
+                }
+                FetchKind::MispEvents
+            }
             2 => {
                 if let Err(err) = crate::validate::validate_misp_id(&self.misp_id, "eventId") {
                     self.field_invalid("ID", err.to_string());

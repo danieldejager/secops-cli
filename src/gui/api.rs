@@ -448,10 +448,43 @@ pub fn misp_version(config: &Config) -> Result<Value> {
     parse_json(&response)
 }
 
+/// Default page size for the MISP event list. GET /events can return the
+/// full index, which is too large to download.
+pub const MISP_EVENT_LIST_LIMIT: u32 = 50;
+
 pub fn misp_events(config: &Config) -> Result<Value> {
-    let (client, base) = misp_client(config)?;
-    let response = client.get(&join_url(&base, "events"))?;
-    parse_json(&response)
+    misp_events_page(config, 1, MISP_EVENT_LIST_LIMIT)
+}
+
+pub fn misp_events_page(config: &Config, page: u32, limit: u32) -> Result<Value> {
+    if page < 1 {
+        return Err(Error::Invalid("page minimum is 1".into()));
+    }
+    if limit < 1 {
+        return Err(Error::Invalid(
+            "limit must be at least 1 for the event list".into(),
+        ));
+    }
+    let search = MispSearch {
+        page: page.to_string(),
+        limit: limit.to_string(),
+        ..MispSearch::default()
+    };
+    misp_event_search(config, &search)
+}
+
+pub fn misp_event_rows(body: &Value) -> Vec<Value> {
+    let items = if let Some(items) = body.as_array() {
+        items.clone()
+    } else if let Some(items) = body.get("response").and_then(Value::as_array) {
+        items.clone()
+    } else {
+        Vec::new()
+    };
+    items
+        .into_iter()
+        .map(|item| item.get("Event").cloned().unwrap_or(item))
+        .collect()
 }
 
 pub fn misp_event(config: &Config, event_id: &str) -> Result<Value> {

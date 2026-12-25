@@ -7,6 +7,47 @@ use std::time::Duration;
 
 const USER_AGENT: &str = "secops-cli/0.1.0";
 const TIMEOUT: Duration = Duration::from_secs(60);
+pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+fn too_large() -> Error {
+    Error::message("response is too large")
+}
+
+fn read_limited(mut reader: impl Read, limit: usize) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    reader
+        .by_ref()
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut body)?;
+    if body.len() > limit {
+        return Err(too_large());
+    }
+    Ok(body)
+}
+
+fn read_cancellable(mut reader: impl Read, cancel: Option<&CancelSlot>) -> Result<Vec<u8>> {
+    // Headers are small. Allow a little extra so a body at the limit is not
+    // rejected only because the status line and headers are included.
+    let limit = MAX_RESPONSE_BYTES.saturating_add(64 * 1024);
+    let mut raw = Vec::new();
+    reader
+        .by_ref()
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(|err| cancelled_or_io(err, cancel))?;
+    if raw.len() > limit {
+        return Err(too_large());
+    }
+    Ok(raw)
+}
+
+fn content_length_too_large(value: &str) -> bool {
+    value
+        .trim()
+        .parse::<u64>()
+        .map(|length| length > MAX_RESPONSE_BYTES as u64)
+        .unwrap_or(false)
+}
 
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
@@ -256,17 +297,14 @@ fn cancellable_exchange_inner(
     }
     request.push_str("\r\n");
 
-    let mut raw = Vec::new();
-    if scheme == "https" {
+    let raw = if scheme == "https" {
         let mut tls = tls_stream(tcp, &host)?;
         tls.write_all(request.as_bytes())?;
         if let Some(payload) = &body {
             tls.write_all(payload)?;
         }
         tls.flush()?;
-        tls.take(32 * 1024 * 1024)
-            .read_to_end(&mut raw)
-            .map_err(|err| cancelled_or_io(err, cancel))?;
+        read_cancellable(tls, cancel)?
     } else if scheme == "http" {
         let mut plain = tcp;
         plain.write_all(request.as_bytes())?;
@@ -274,17 +312,17 @@ fn cancellable_exchange_inner(
             plain.write_all(payload)?;
         }
         plain.flush()?;
-        plain
-            .take(32 * 1024 * 1024)
-            .read_to_end(&mut raw)
-            .map_err(|err| cancelled_or_io(err, cancel))?;
+        read_cancellable(plain, cancel)?
     } else {
         return Err(Error::message(
             "URL must start with https://, or http:// for loopback addresses",
         ));
-    }
+    };
 
     let response = parse_http_response(&raw)?;
+    if response.body.len() > MAX_RESPONSE_BYTES {
+        return Err(too_large());
+    }
     if response.status >= 400 {
         return Err(http_error(&response));
     }
@@ -388,6 +426,9 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse> {
                     .split(',')
                     .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
             } else if name.eq_ignore_ascii_case("content-length") {
+                if content_length_too_large(value) {
+                    return Err(too_large());
+                }
                 content_length = value.parse::<usize>().ok();
             }
         }
@@ -432,8 +473,8 @@ fn decode_chunked(raw: &[u8]) -> Result<Vec<u8>> {
         if end + 2 > raw.len() || &raw[end..end + 2] != b"\r\n" {
             return Err(Error::message("request failed: incomplete chunked body"));
         }
-        if body.len().saturating_add(size) > 32 * 1024 * 1024 {
-            return Err(Error::message("request failed: chunked body is too large"));
+        if body.len().saturating_add(size) > MAX_RESPONSE_BYTES {
+            return Err(too_large());
         }
         body.extend_from_slice(&raw[index..end]);
         index = end + 2;
@@ -452,11 +493,13 @@ fn read_response(response: ureq::Response) -> Result<HttpResponse> {
     let status = response.status();
     let reason = response.status_text().to_string();
     let retry_after = response.header("Retry-After").map(ToOwned::to_owned);
-    let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(32 * 1024 * 1024)
-        .read_to_end(&mut body)?;
+    if response
+        .header("Content-Length")
+        .is_some_and(content_length_too_large)
+    {
+        return Err(too_large());
+    }
+    let body = read_limited(response.into_reader(), MAX_RESPONSE_BYTES)?;
     Ok(HttpResponse {
         status,
         reason,
@@ -649,5 +692,32 @@ mod cancel_tests {
         let addr = serve_once(b"HTTP/1.1 200 OK\r\n\r\nhttp://evil.example/a\n");
         let response = gui_get(addr);
         assert_eq!(response.body_text(), "http://evil.example/a\n");
+    }
+
+    #[test]
+    fn gui_oversized_response_is_too_large() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 1024];
+                let _ = stream.read(&mut buf);
+                let body = vec![b'x'; MAX_RESPONSE_BYTES + 1];
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+        set_gui_cancel(Some(CancelSlot::new()));
+        let client = PortalClient::new("placeholder-portal-key");
+        let result = client.get(&format!("http://{addr}/large"));
+        set_gui_cancel(None);
+        let text = result.unwrap_err().to_string();
+        assert!(text.contains("response is too large"), "{text}");
+        assert!(!text.contains("not valid JSON"), "{text}");
+        assert!(!text.contains("placeholder-portal-key"));
     }
 }

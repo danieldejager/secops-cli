@@ -12,8 +12,8 @@ use crate::ratelimit::RateLimit;
 use crate::sanitize::display_text;
 use api::{
     action_sia, action_sia_bulk, fetch_malurl, get_msin, get_sia, list_sia, misp_attr_search,
-    misp_attribute, misp_event, misp_event_search, misp_events, misp_version, search_msin,
-    submit_phishing, ApiFailure, MsinQuery,
+    misp_attribute, misp_event, misp_event_search, misp_version, search_msin, submit_phishing,
+    ApiFailure, MsinQuery,
 };
 use ratatui::crossterm::event::{self, Event};
 use serde_json::Value;
@@ -257,7 +257,17 @@ fn run_fetch(
         FetchKind::SiaList => list_sia(config, sia).map(FetchPayload::Json).map_err(map),
         FetchKind::SiaGet { id } => get_sia(config, id).map(FetchPayload::Json).map_err(map),
         FetchKind::MispVersion => misp_version(config).map(FetchPayload::Json).map_err(map),
-        FetchKind::MispEvents => misp_events(config).map(FetchPayload::Json).map_err(map),
+        FetchKind::MispEvents => {
+            let page = search.page.parse::<u32>().unwrap_or(1);
+            let limit = if search.limit.is_empty() {
+                api::MISP_EVENT_LIST_LIMIT
+            } else {
+                search.limit.parse::<u32>().unwrap_or(0)
+            };
+            api::misp_events_page(config, page, limit)
+                .map(FetchPayload::Json)
+                .map_err(map)
+        }
         FetchKind::MispEvent { id } => misp_event(config, id).map(FetchPayload::Json).map_err(map),
         FetchKind::MispAttribute { id } => misp_attribute(config, id)
             .map(FetchPayload::Json)
@@ -576,6 +586,9 @@ fn apply_json(app: &mut App, kind: FetchKind, value: Value) {
 fn flatten_misp(value: &Value) -> Vec<Value> {
     if let Some(items) = value.as_array() {
         return items.clone();
+    }
+    if value.get("response").and_then(Value::as_array).is_some() {
+        return api::misp_event_rows(value);
     }
     if let Some(items) = value
         .pointer("/response/Attribute")

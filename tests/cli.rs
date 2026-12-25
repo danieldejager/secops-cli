@@ -434,10 +434,16 @@ fn misp_read_uses_authorization_header() {
         assert!(req.header("api-key").is_none());
         match req.path.as_str() {
             "/servers/getVersion" => MockResponse::json(200, r#"{"version":"2.4.142"}"#),
-            "/events" => MockResponse::json(
-                200,
-                r#"[{"id":"12345","date":"2026-01-15","info":"logged source ip"}]"#,
-            ),
+            "/events/restSearch" => {
+                assert_eq!(req.method, "POST");
+                assert!(req.body.contains("\"limit\":50"), "{}", req.body);
+                assert!(req.body.contains("\"page\":1"), "{}", req.body);
+                MockResponse::json(
+                    200,
+                    r#"{"response":[{"id":"12345","date":"2026-01-15","info":"logged source ip"}]}"#,
+                )
+            }
+            "/events" => panic!("event list must not download GET /events"),
             "/events/view/12345" => MockResponse::json(
                 200,
                 r#"{"Event":{"id":"12345","uuid":"c99506a6-1255-4b71-afa5-7b8ba48c3b1b","date":"2026-01-15","info":"logged source ip"}}"#,
@@ -455,8 +461,43 @@ fn misp_read_uses_authorization_header() {
     assert!(stdout(&output).contains("2.4.142"));
     let output = harness.run(&["misp", "events"], &env);
     assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("12345"));
+    assert!(stdout(&output).contains("limit 50"));
     let output = harness.run(&["misp", "event", "12345"], &env);
     assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[test]
+fn oversized_response_is_reported_as_too_large() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            let body = vec![b'x'; 32 * 1024 * 1024 + 1];
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, header.as_bytes());
+            let _ = std::io::Write::write_all(&mut stream, &body);
+        }
+    });
+    let harness = Harness::new();
+    let base = format!("http://{addr}");
+    let output = harness.run(
+        &["misp", "version"],
+        &[
+            ("SECOPS_MISP_URL", base.as_str()),
+            ("SECOPS_MISP_AUTH_KEY", "placeholder-misp-key"),
+        ],
+    );
+    assert!(!output.status.success());
+    let err = stderr(&output);
+    assert!(err.contains("response is too large"), "{err}");
+    assert!(!err.contains("not valid JSON"), "{err}");
+    assert!(!err.contains("placeholder-misp-key"), "{err}");
 }
 
 #[test]

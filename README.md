@@ -232,9 +232,11 @@ Fill `primary` and `related` with the nested fields from your member OpenAPI doc
 Small read path against the configured MISP URL:
 
 - `GET /servers/getVersion`
-- `GET /events`
+- `POST /events/restSearch` with `page` and `limit`, for the event list
 - `GET /events/view/{eventId}`
 - `GET /attributes/view/{attributeId}`
+
+`misp events` requests page 1 with a limit of 50. It does not download `GET /events`.
 
 ```
 secops-cli misp version
