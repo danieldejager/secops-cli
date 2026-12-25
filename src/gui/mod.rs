@@ -408,6 +408,7 @@ fn apply_result(
                         missing.join(", ")
                     );
                     app.sia_partial = Some(message.clone());
+                    app.sia_missing_ids = missing.clone();
                     let _ = activity::record("sia", "bulk", "write", "207", None, &[]);
                     start_sia_reload(app, tx);
                     app.error(message);

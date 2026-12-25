@@ -230,6 +230,7 @@ pub struct App {
     pub dashboard_misp: LoadState,
     pub dashboard_phishing: LoadState,
     pub sia_partial: Option<String>,
+    pub sia_missing_ids: Vec<String>,
 }
 
 impl App {
@@ -303,6 +304,7 @@ impl App {
             dashboard_misp: LoadState::default(),
             dashboard_phishing: LoadState::default(),
             sia_partial: None,
+            sia_missing_ids: Vec::new(),
         };
         app.refresh_config_labels();
         app
@@ -1352,6 +1354,7 @@ impl App {
         }
         self.clear_field_error();
         self.sia_partial = None;
+        self.sia_missing_ids.clear();
         self.loading_msg("Loading Sensitive Information Alerts...");
         Action::Fetch(FetchKind::SiaList)
     }

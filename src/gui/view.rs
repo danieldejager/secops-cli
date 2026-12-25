@@ -781,6 +781,13 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
     if let Some(message) = app.sia_setup_message() {
         y = draw_banner(c, y, &message, c.t.error);
     }
+    if app.sia_partial.is_some() || !app.sia_missing_ids.is_empty() {
+        y = draw_banner(c, y, "HTTP 207 partial success.", c.t.error);
+        y = draw_banner(c, y, "missing_or_unauthorised_ids:", c.t.error);
+        for id in &app.sia_missing_ids {
+            y = draw_banner(c, y, id, c.t.error);
+        }
+    }
     let rows: Vec<String> = app
         .visible_sia()
         .iter()
@@ -1885,6 +1892,34 @@ mod tests {
         app.confirm_scroll = 8;
         let b = render_to(&mut app, 100, 30);
         assert!(all_text(&b).contains('}'), "{}", all_text(&b));
+    }
+
+    #[test]
+    fn bulk_207_missing_ids_are_fully_visible() {
+        let ids = [
+            "546af863-1a22-4a68-a0ee-f96b05c776b2",
+            "11111111-2222-4333-8444-555555555555",
+        ];
+        for (w, h) in [(80, 24), (100, 30)] {
+            let mut app = app();
+            app.screen = Screen::Sia;
+            app.sia_load.loaded = true;
+            app.sia_partial = Some(format!(
+                "HTTP 207 partial success. missing_or_unauthorised_ids: {}",
+                ids.join(", ")
+            ));
+            app.sia_missing_ids = ids.iter().map(|id| (*id).to_string()).collect();
+            app.error(app.sia_partial.clone().unwrap());
+            let b = render_to(&mut app, w, h);
+            let text = all_text(&b);
+            assert!(text.contains("HTTP 207 partial success"), "{text}");
+            for id in ids {
+                assert!(
+                    text.contains(id),
+                    "missing id {id} not fully visible at {w}x{h}:\n{text}"
+                );
+            }
+        }
     }
 
     #[test]
