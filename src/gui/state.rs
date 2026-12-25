@@ -575,11 +575,12 @@ impl App {
         let key_missing = self.portal_key_missing();
         match (url_missing, key_missing) {
             (true, true) => Some(
-                "Phishing base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as PHISHING URL and the key as PORTAL KEY."
+                "Phishing base URL is missing. Set PHISHING URL on F8 to https://submit.auscert.org.au/api/v1. The portal API key is also missing. Set it on F8 as PORTAL KEY."
                     .into(),
             ),
             (true, false) => Some(
-                "Phishing base URL is missing. The guide gives no host. Open F8.".into(),
+                "Phishing base URL is missing. Set PHISHING URL on F8 to https://submit.auscert.org.au/api/v1."
+                    .into(),
             ),
             (false, true) => Some(
                 "The portal API key is missing. Set it on F8 as PORTAL KEY.".into(),
@@ -598,12 +599,13 @@ impl App {
         let key_missing = self.portal_key_missing();
         match (url_missing, key_missing) {
             (true, true) => Some(
-                "SIA base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as SIA URL and the key as PORTAL KEY."
+                "SIA base URL is missing. Set SIA URL on F8 to https://sia.auscert.org.au/api/v1. The portal API key is also missing. Set it on F8 as PORTAL KEY."
                     .into(),
             ),
-            (true, false) => {
-                Some("SIA base URL is missing. The guide gives no host. Open F8.".into())
-            }
+            (true, false) => Some(
+                "SIA base URL is missing. Set SIA URL on F8 to https://sia.auscert.org.au/api/v1."
+                    .into(),
+            ),
             (false, true) => Some(
                 "The portal API key is missing. Set it on F8 as PORTAL KEY.".into(),
             ),
@@ -646,6 +648,13 @@ impl App {
                 self.overlay = Overlay::GuideView;
                 self.guide_scroll = 0;
                 self.guide_search.clear();
+                let title = GUIDES
+                    .get(self.guide_sel)
+                    .map(|guide| guide.title)
+                    .unwrap_or("guide");
+                self.info(format!(
+                    "Guide: {title}. UP/DOWN scroll, / search, ESC back to the library."
+                ));
             }
             other => {
                 self.guide_sel = move_sel(self.guide_sel, GUIDES.len(), self.page_rows, other);
@@ -656,7 +665,10 @@ impl App {
 
     fn key_guide_view(&mut self, code: KeyCode) -> Action {
         match code {
-            KeyCode::Esc => self.overlay = Overlay::Guides,
+            KeyCode::Esc => {
+                self.overlay = Overlay::Guides;
+                self.info("Guide library. ENTER opens a guide.");
+            }
             KeyCode::Char('/') => {
                 self.filter_mode = true;
                 self.overlay = Overlay::Filter;
@@ -1217,7 +1229,9 @@ impl App {
             .unwrap_or("")
             .is_empty()
         {
-            self.error("SIA base URL is missing. The guide gives no host. Open F8 Configuration.");
+            self.error(
+                "SIA base URL is missing. Set SIA URL on F8 to https://sia.auscert.org.au/api/v1.",
+            );
             return Action::None;
         }
         if let Err(err) = self.sia_query.validate() {
@@ -1425,7 +1439,7 @@ impl App {
             .is_empty()
         {
             self.error(
-                "Phishing base URL is missing. The guide gives no host. Open F8 Configuration.",
+                "Phishing base URL is missing. Set PHISHING URL on F8 to https://submit.auscert.org.au/api/v1.",
             );
             return Action::None;
         }

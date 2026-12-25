@@ -143,6 +143,101 @@ pub fn fit(s: &str, max: usize) -> String {
     }
 }
 
+fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
+    if app.overlay == Overlay::Confirm {
+        return vec![("Y", "Yes"), ("N/ESC", "No"), ("LEFT/RIGHT", "Choice")];
+    }
+    if app.overlay == Overlay::Export {
+        return vec![("C", "CSV"), ("J", "JSON"), ("ESC", "Cancel")];
+    }
+    if app.overlay == Overlay::ExportCred {
+        return vec![("Y", "Include credText"), ("N", "Omit"), ("ESC", "Cancel")];
+    }
+    if app.overlay == Overlay::Filter {
+        return vec![("ENTER", "Apply"), ("ESC", "Cancel")];
+    }
+    if app.editing {
+        return vec![("ENTER", "Done"), ("ESC", "Cancel edit")];
+    }
+    if app.overlay == Overlay::Help {
+        return vec![("UP/DOWN", "Scroll"), ("ENTER", "Guides"), ("ESC", "Back")];
+    }
+    if app.overlay == Overlay::Guides {
+        return vec![
+            ("UP/DOWN", "Scroll"),
+            ("ENTER", "Guides"),
+            ("/", "Search"),
+            ("ESC", "Back"),
+        ];
+    }
+    if app.overlay == Overlay::GuideView {
+        return vec![("UP/DOWN", "Scroll"), ("/", "Search"), ("ESC", "Back")];
+    }
+    match app.screen {
+        Screen::Dashboard => vec![("R", "Refresh"), ("Q", "Quit")],
+        Screen::Malurl => vec![
+            ("ENTER", "Load"),
+            ("/", "Filter"),
+            ("E", "Export"),
+            ("C", "Copy"),
+            ("R", "Refresh"),
+            ("Q", "Quit"),
+        ],
+        Screen::Msin => vec![
+            ("S", "Search"),
+            ("N/P", "Page"),
+            ("ENTER", "Detail"),
+            ("E", "Export"),
+            ("Q", "Quit"),
+        ],
+        Screen::Sia => vec![
+            ("S", "List"),
+            ("A/U", "Actioned"),
+            ("B", "Bulk"),
+            ("ENTER", "Detail"),
+            ("Q", "Quit"),
+        ],
+        Screen::Phishing => vec![
+            ("ENTER", "Preview"),
+            ("L", "Load"),
+            ("TAB", "Field"),
+            ("Q", "Quit"),
+        ],
+        Screen::Misp => vec![
+            ("ENTER", "Read"),
+            ("TAB", "Field"),
+            ("E", "Export"),
+            ("Q", "Quit"),
+        ],
+        Screen::Config => vec![("ENTER", "Edit"), ("TAB", "Field"), ("Q", "Quit")],
+        Screen::Activity => vec![("UP/DOWN", "Move"), ("R", "Reload"), ("Q", "Quit")],
+        Screen::MsinDetail | Screen::SiaDetail | Screen::MispDetail => vec![
+            ("ESC", "Back"),
+            ("E", "Export"),
+            ("C", "Copy"),
+            ("Q", "Quit"),
+        ],
+        Screen::Help => vec![("ENTER", "Guides"), ("ESC", "Back"), ("Q", "Quit")],
+    }
+}
+
+fn view_title(app: &App) -> &'static str {
+    match app.overlay {
+        Overlay::Help => "HELP",
+        Overlay::Guides => "GUIDE LIBRARY",
+        Overlay::GuideView => "GUIDE",
+        Overlay::Confirm => "CONFIRM",
+        Overlay::Export | Overlay::ExportCred => "EXPORT",
+        Overlay::Filter => "FILTER",
+        Overlay::None => match app.screen {
+            Screen::MsinDetail => "MSIN DETAIL",
+            Screen::SiaDetail => "SIA DETAIL",
+            Screen::MispDetail => "MISP DETAIL",
+            other => other.title(),
+        },
+    }
+}
+
 fn function_key_rows(app: &App) -> [&'static [(&'static str, &'static str)]; 2] {
     let first: &'static [(&'static str, &'static str)] = &[
         ("F1", "Help"),
@@ -214,7 +309,7 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
     c.sides(1);
     let left = format!("▓▓ SECOPS-CLI {}", short_version());
     put(c.buf, 2, 1, &left, t.label, w - 3);
-    let right = app.screen.title();
+    let right = view_title(app);
     put(
         c.buf,
         w.saturating_sub(2 + right.chars().count() as u16),
@@ -260,8 +355,9 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &mut App, t: Theme) {
         StatusKind::Error => format!("ERROR: {}", app.status),
         StatusKind::Info => app.status.clone(),
     };
-    c.hline(h - 5, "╠", "═", "╣");
-    c.text(h - 4, &status, status_style);
+    c.hline(h - 6, "╠", "═", "╣");
+    c.text(h - 5, &status, status_style);
+    draw_key_row(&mut c, h - 4, &action_keys(app));
     let rows = function_key_rows(app);
     draw_key_row(&mut c, h - 3, rows[0]);
     draw_key_row(&mut c, h - 2, rows[1]);
@@ -321,7 +417,7 @@ fn draw_text_panel(c: &mut Canvas, h: u16, title: &str, text: &str, scroll: usiz
     c.text(3, title, c.t.label);
     let lines = wrap_lines(text, panel_width(c.w));
     let first = 4;
-    let last = h.saturating_sub(6);
+    let last = h.saturating_sub(7);
     for (i, y) in (first..=last).enumerate() {
         if let Some(line) = lines.get(scroll + i) {
             c.text(y, line, c.t.value);
@@ -343,7 +439,7 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
     c.text(3, "GUIDE LIBRARY", c.t.label);
     for (i, guide) in GUIDES.iter().enumerate() {
         let y = 5 + i as u16;
-        if y >= h - 5 {
+        if y >= h - 6 {
             break;
         }
         let style = if i == app.guide_sel {
@@ -357,7 +453,7 @@ fn draw_guides(c: &mut Canvas, h: u16, app: &App) {
         }
         put(c.buf, 2, y, guide.title, style, c.w - 4);
     }
-    for y in (5 + GUIDES.len() as u16)..(h - 5) {
+    for y in (5 + GUIDES.len() as u16)..(h - 6) {
         c.sides(y);
     }
 }
@@ -373,13 +469,13 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     let lines: Vec<&str> = confirm.body.lines().collect();
     let mut y = 7;
     for line in lines {
-        if y >= h - 8 {
+        if y >= h - 9 {
             break;
         }
         c.text(y, line, c.t.value);
         y += 1;
     }
-    while y < h - 7 {
+    while y < h - 8 {
         c.sides(y);
         y += 1;
     }
@@ -388,9 +484,9 @@ fn draw_confirm(c: &mut Canvas, h: u16, app: &App) {
     } else {
         "[No]    Yes"
     };
-    c.field(h - 7, "CONFIRM", choice);
+    c.field(h - 8, "CONFIRM", choice);
     c.text(
-        h - 6,
+        h - 7,
         "Default is No. Y or ENTER on Yes confirms. ESC cancels.",
         c.t.label,
     );
@@ -448,7 +544,7 @@ fn draw_dashboard(c: &mut Canvas, h: u16, app: &App) {
     }
     c.field(14, "MISP", &load_line(&app.dashboard_misp));
     c.field(15, "PHISHING", &load_line(&app.dashboard_phishing));
-    for y in 16..h - 5 {
+    for y in 16..h - 6 {
         c.sides(y);
     }
 }
@@ -554,13 +650,25 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
     );
     c.field(
         y + 2,
+        "FILTERS",
+        &format!(
+            "{}  age {}  {} {}  size {}",
+            app.msin_query.include_exclude,
+            app.msin_query.age_filter,
+            app.msin_query.sort_by,
+            app.msin_query.order,
+            app.msin_query.page_size
+        ),
+    );
+    c.field(
+        y + 3,
         "PAGE",
         &format!(
             "{} of {}  total {}",
             app.msin_page, app.msin_total_pages, app.msin_total_count
         ),
     );
-    draw_list(c, h, y + 4, &rows, app.sel, "MSINS");
+    draw_list(c, h, y + 5, &rows, app.sel, "MSINS");
 }
 
 fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -596,7 +704,7 @@ fn draw_msin_detail(c: &mut Canvas, h: u16, app: &App) {
     ];
     for (i, key) in fields.iter().enumerate() {
         let y = 3 + i as u16;
-        if y >= h - 5 {
+        if y >= h - 6 {
             break;
         }
         c.field(
@@ -657,7 +765,12 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
             &app.sia_query.sort
         },
     );
-    draw_list(c, h, y + 4, &rows, app.sel, "ALERTS");
+    c.field(
+        y + 3,
+        "PAGE",
+        &format!("{}  size {}", app.sia_query.page, app.sia_query.page_size),
+    );
+    draw_list(c, h, y + 5, &rows, app.sel, "ALERTS");
 }
 
 fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
@@ -677,7 +790,7 @@ fn draw_sia_detail(c: &mut Canvas, h: u16, app: &App) {
     ];
     for (i, key) in fields.iter().enumerate() {
         let y = 3 + i as u16;
-        if y >= h - 5 {
+        if y >= h - 6 {
             break;
         }
         c.field(
@@ -718,7 +831,7 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     let rows = app.takedowns.clone();
     draw_list(c, h, y + 7, &rows, app.sel, "LOCAL");
     if !app.phishing_result.is_empty() {
-        c.text(h - 6, &app.phishing_result, c.t.value);
+        c.text(h - 7, &app.phishing_result, c.t.value);
     }
 }
 
@@ -788,7 +901,7 @@ fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_js
         .map(crate::gui::api::json_text)
         .unwrap_or_else(|| "not loaded".into());
     let lines: Vec<&str> = text.lines().collect();
-    for (i, y) in (4..h - 5).enumerate() {
+    for (i, y) in (4..h - 6).enumerate() {
         if let Some(line) = lines.get(i) {
             c.text(y, line, c.t.value);
         } else {
@@ -836,7 +949,7 @@ fn draw_config(c: &mut Canvas, h: u16, app: &App) {
             c.w - 4,
         );
     }
-    for y in 12..h - 5 {
+    for y in 12..h - 6 {
         c.sides(y);
     }
 }
@@ -853,7 +966,7 @@ fn draw_activity(c: &mut Canvas, h: u16, app: &App) {
 fn draw_list(c: &mut Canvas, h: u16, top: u16, rows: &[String], sel: usize, title: &str) {
     c.text(top, &format!("{title} ({})", rows.len()), c.t.label);
     let first = top + 1;
-    let last = h.saturating_sub(6);
+    let last = h.saturating_sub(7);
     if first > last {
         return;
     }
@@ -946,7 +1059,7 @@ mod tests {
     }
 
     fn visible_help_words(source: &str, w: u16, h: u16) -> Vec<String> {
-        let rows = h.saturating_sub(6).saturating_sub(4) + 1;
+        let rows = h.saturating_sub(7).saturating_sub(4) + 1;
         wrap_lines(source, panel_width(w))
             .into_iter()
             .take(rows as usize)
@@ -1064,12 +1177,12 @@ mod tests {
             ),
             (
                 Screen::Sia,
-                "SIA base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as SIA URL and the key as PORTAL KEY.",
+                "SIA base URL is missing. Set SIA URL on F8 to https://sia.auscert.org.au/api/v1. The portal API key is also missing. Set it on F8 as PORTAL KEY.",
                 "No SIA list has been loaded.",
             ),
             (
                 Screen::Phishing,
-                "Phishing base URL is missing. The guide gives no host. The portal API key is also missing. Set the URL on F8 as PHISHING URL and the key as PORTAL KEY.",
+                "Phishing base URL is missing. Set PHISHING URL on F8 to https://submit.auscert.org.au/api/v1. The portal API key is also missing. Set it on F8 as PORTAL KEY.",
                 "No local submissions.",
             ),
             (
@@ -1259,5 +1372,145 @@ mod tests {
         let b = render_to(&mut config, 80, 24);
         assert_intact(&b, "PHISHING URL");
         assert!(!all_text(&b).contains("placeholder-portal-key"));
+    }
+
+    fn check_titles_and_action_keys(w: u16, h: u16) {
+        let mut app = app();
+        app.screen = Screen::Dashboard;
+        app.overlay = Overlay::Help;
+        let b = render_to(&mut app, w, h);
+        assert!(row_text(&b, 1).contains("HELP"), "{}", row_text(&b, 1));
+        assert!(
+            joined_words(&b).contains("ENTER Guides"),
+            "{}",
+            all_text(&b)
+        );
+        assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
+
+        app.overlay = Overlay::Guides;
+        let b = render_to(&mut app, w, h);
+        assert!(
+            row_text(&b, 1).contains("GUIDE LIBRARY"),
+            "{}",
+            row_text(&b, 1)
+        );
+        let text = joined_words(&b);
+        assert!(text.contains("UP/DOWN Scroll"), "{text}");
+        assert!(text.contains("ENTER Guides"), "{text}");
+        assert!(text.contains("/ Search"), "{text}");
+        assert!(text.contains("ESC Back"), "{text}");
+        assert!(text.contains("F3 Malicious URLs"), "{text}");
+
+        app.overlay = Overlay::GuideView;
+        app.guide_sel = 0;
+        app.info("Guide: Malicious URL. UP/DOWN scroll, / search, ESC back to the library.");
+        let b = render_to(&mut app, w, h);
+        assert!(row_text(&b, 1).contains("GUIDE"), "{}", row_text(&b, 1));
+        assert!(
+            !row_text(&b, 1).contains("DASHBOARD"),
+            "{}",
+            row_text(&b, 1)
+        );
+        assert!(
+            joined_words(&b).contains("Guide: Malicious URL"),
+            "{}",
+            all_text(&b)
+        );
+        assert!(joined_words(&b).contains("/ Search"), "{}", all_text(&b));
+
+        app.overlay = Overlay::None;
+        app.screen = Screen::Malurl;
+        let b = render_to(&mut app, w, h);
+        let text = joined_words(&b);
+        assert!(text.contains("ENTER Load"), "{text}");
+        assert!(text.contains("E Export"), "{text}");
+        assert!(text.contains("F9 Activity"), "{text}");
+        let action = row_text(&b, h - 4);
+        assert!(!action.contains('~'), "action keys clipped: {action}");
+    }
+
+    #[test]
+    fn titles_and_action_keys_at_80x24() {
+        check_titles_and_action_keys(80, 24);
+    }
+
+    #[test]
+    fn titles_and_action_keys_at_100x30() {
+        check_titles_and_action_keys(100, 30);
+    }
+
+    fn render_every_screen(w: u16, h: u16) {
+        let screens = [
+            Screen::Dashboard,
+            Screen::Malurl,
+            Screen::Msin,
+            Screen::MsinDetail,
+            Screen::Sia,
+            Screen::SiaDetail,
+            Screen::Phishing,
+            Screen::Misp,
+            Screen::MispDetail,
+            Screen::Config,
+            Screen::Activity,
+        ];
+        for screen in screens {
+            let mut app = empty_config_app();
+            app.screen = screen;
+            let b = render_to(&mut app, w, h);
+            assert!(row_text(&b, 0).starts_with("╔═"), "{}", all_text(&b));
+            assert!(row_text(&b, h - 1).starts_with("╚═"), "{}", all_text(&b));
+            let text = joined_words(&b);
+            assert!(text.contains("F1 Help"), "{}", all_text(&b));
+            assert!(text.contains("F8 Configuration"), "{}", all_text(&b));
+            if screen != Screen::Dashboard {
+                assert!(text.contains("ESC Back"), "{}", all_text(&b));
+            }
+            assert!(!all_text(&b).contains("placeholder-portal-key"));
+        }
+        for overlay in [
+            Overlay::Help,
+            Overlay::Guides,
+            Overlay::GuideView,
+            Overlay::Confirm,
+            Overlay::Export,
+            Overlay::Filter,
+        ] {
+            let mut app = empty_config_app();
+            app.overlay = overlay.clone();
+            if overlay == Overlay::Confirm {
+                app.confirm = Some(crate::gui::state::ConfirmState {
+                    service: "Phishing Takedown".into(),
+                    target: "Phishing Email".into(),
+                    body: "{}".into(),
+                    extra: "POST /submit".into(),
+                    yes_selected: false,
+                    write: crate::gui::state::WriteKind::Phishing {
+                        body: serde_json::json!({}),
+                    },
+                });
+            }
+            let b = render_to(&mut app, w, h);
+            let title = row_text(&b, 1);
+            match overlay {
+                Overlay::Help => assert!(title.contains("HELP"), "{title}"),
+                Overlay::Guides => assert!(title.contains("GUIDE LIBRARY"), "{title}"),
+                Overlay::GuideView => assert!(title.contains("GUIDE"), "{title}"),
+                Overlay::Confirm => assert!(title.contains("CONFIRM"), "{title}"),
+                Overlay::Export => assert!(title.contains("EXPORT"), "{title}"),
+                Overlay::Filter => assert!(title.contains("FILTER"), "{title}"),
+                _ => {}
+            }
+            assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
+        }
+    }
+
+    #[test]
+    fn every_screen_renders_at_80x24() {
+        render_every_screen(80, 24);
+    }
+
+    #[test]
+    fn every_screen_renders_at_100x30() {
+        render_every_screen(100, 30);
     }
 }

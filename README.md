@@ -63,16 +63,23 @@ MISP uses the `Authorization` header, not `API-Key`. The published MISP guide sh
 secops-cli configure misp --url https://misp.example.test --key placeholder-misp-key
 ```
 
-### Base URLs that the guides leave unspecified
+### Phishing and SIA base URLs
 
-The phishing takedown guide documents `POST /submit` and does not show a base URL. The SIAs guide documents `/sias` paths and does not show a base URL. Those hosts are not given a default. Set them before using the related commands:
+The saved narrative guides document `POST /submit` and the `/sias` paths. The OpenAPI specifications give these base URLs:
+
+- Phishing takedown: `https://submit.auscert.org.au/api/v1`
+- Sensitive Information Alerts: `https://sia.auscert.org.au/api/v1`
+
+Those hosts are not silent defaults. Set them before using the related commands:
 
 ```
-secops-cli configure phishing-base-url https://takedown.example.test/api
-secops-cli configure sias-base-url https://sias.example.test/api
+secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1
+secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1
 ```
 
-`POST /submit` is sent to `{phishing-base-url}/submit`. SIA requests are sent to `{sias-base-url}/sias` and `{sias-base-url}/sias/{alertId}`. Use the base URL from your member documentation, including any path prefix that documentation requires.
+`POST /submit` is sent to `{phishing-base-url}/submit`. SIA requests are sent to `{sias-base-url}/sias` and `{sias-base-url}/sias/{alertId}`.
+
+The MISP URL is not confirmed. This tool does not assume an AusCert MISP hostname.
 
 The malicious URL and MSIN guides do show hosts. Defaults:
 

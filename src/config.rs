@@ -120,7 +120,7 @@ impl Config {
     pub fn require_phishing_base(&self) -> Result<&str> {
         self.phishing_base_url.as_deref().ok_or_else(|| {
             Error::Config(
-                "phishing takedown base URL is not configured. The published guide does not show a host. Set it with: secops-cli configure phishing-base-url <url>"
+                "phishing takedown base URL is not configured. Set it with: secops-cli configure phishing-base-url https://submit.auscert.org.au/api/v1"
                     .into(),
             )
         })
@@ -129,7 +129,7 @@ impl Config {
     pub fn require_sias_base(&self) -> Result<&str> {
         self.sias_base_url.as_deref().ok_or_else(|| {
             Error::Config(
-                "Sensitive Information Alerts base URL is not configured. The published guide does not show a host. Set it with: secops-cli configure sias-base-url <url>"
+                "Sensitive Information Alerts base URL is not configured. Set it with: secops-cli configure sias-base-url https://sia.auscert.org.au/api/v1"
                     .into(),
             )
         })

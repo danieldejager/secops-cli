@@ -181,7 +181,7 @@ Sensitive Information Alerts API 1.0.0
 
 The SIAs API allows you to view and manage the alerts received as part of the service.
 
-The guide documents paths /sias and /sias/{alertId}. The base URL or host is not documented.
+The guide documents paths /sias and /sias/{alertId}. The OpenAPI specification gives the base URL https://sia.auscert.org.au/api/v1. This tool does not use that URL as a silent default. Set SIA URL on F8 if it is missing.
 
 Get all SIAs: GET /sias
 isActioned: boolean. The actioned state of the alert, true or false.
@@ -222,7 +222,7 @@ Phishing Takedown API 1.0.0
 
 The Phishing Takedown API allows you to submit phishing sites to AusCert.
 
-The guide documents POST /submit. The base URL or host is not documented.
+The guide documents POST /submit. The OpenAPI specification gives the base URL https://submit.auscert.org.au/api/v1. This tool does not use that URL as a silent default. Set PHISHING URL on F8 if it is missing.
 
 Request body schema application/json:
 classification: required. Enum: Phishing Email, Phishing Text, Malware, New Domain.
@@ -308,7 +308,10 @@ The malicious URL and MSIN guides show hosts. Defaults:
 Malicious URL: https://portal.auscert.org.au/api/v1/malurl
 MSIN: https://portal.auscert.org.au/api/msins/v1
 
-The phishing takedown guide and the SIAs guide do not show a host. Those base URLs have no default.
+The phishing and SIA base URLs have no silent default. The OpenAPI specifications give:
+Phishing: https://submit.auscert.org.au/api/v1
+SIA: https://sia.auscert.org.au/api/v1
+Set them on F8 as PHISHING URL and SIA URL if they are missing.
 
 MISP URL has no default. Configure the URL you were given.
 
@@ -368,8 +371,8 @@ The terminal must be at least 80x24.
 const GAPS: &str = "\
 Known gaps
 
-Phishing takedown base URL: not documented.
-Sensitive Information Alerts base URL: not documented.
+Phishing takedown base URL: the saved narrative guide did not show a host. The OpenAPI specification gives https://submit.auscert.org.au/api/v1. It is not a silent default.
+Sensitive Information Alerts base URL: the saved narrative guide did not show a host. The OpenAPI specification gives https://sia.auscert.org.au/api/v1. It is not a silent default.
 Nested fields of urls.primary and urls.related: not documented.
 Bulk SIA object field names: not documented. The GUI uses id and actioned, the same assumption as the CLI, and says so in the confirmation and the help.
 No takedown status endpoint is documented.
@@ -442,7 +445,7 @@ A marks one alert actioned or not actioned: POST /sias/{alertId} with {\"actione
 B starts a bulk change: POST /sias with an actioned array. The guide does not expand the object fields. The GUI uses id and actioned, the same assumption as the CLI. A raw JSON body is also allowed.
 204 is success. 207 is partial success: every id in missing_or_unauthorised_ids is listed and the change is not described as complete.
 After any change, the affected alert or list is reloaded from the server.
-If the SIA base URL is not configured, this screen explains that the guide gives no host and points to configuration.
+If the SIA base URL is not configured, this screen names SIA URL and the OpenAPI host https://sia.auscert.org.au/api/v1, and points to F8.
 
 ";
 
@@ -457,7 +460,7 @@ On 202, the returned ticket id and message are shown and recorded in the activit
 On 400, 401, 500 or 503, the failure is shown and the draft is kept.
 A submission is not retried automatically. If the result is unknown, for example a timeout after sending, the screen says the outcome is unknown and that you should check with AusCert before submitting again.
 The local list of submissions is a local record, not an AusCert status. There is no documented endpoint to list or check takedowns.
-If the phishing base URL is not configured, this screen explains that and points to configuration.
+If the phishing base URL is not configured, this screen names PHISHING URL and the OpenAPI host https://submit.auscert.org.au/api/v1, and points to F8.
 
 ";
 
