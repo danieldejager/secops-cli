@@ -1577,13 +1577,26 @@ impl App {
                     (self.misp_mode + 1) % 6
                 };
             }
-            KeyCode::Enter => return self.start_misp(),
+            KeyCode::Enter => {
+                if let Some(row) = self.visible_misp().get(self.sel) {
+                    self.misp_detail = Some(row.clone());
+                    self.screen = Screen::MispDetail;
+                    self.info("MISP detail. ESC returns to the list.");
+                    return Action::None;
+                }
+                return self.start_misp();
+            }
             KeyCode::Char('r') | KeyCode::Char('R') => return self.start_misp(),
             KeyCode::Char('/') => self.overlay = Overlay::Filter,
             KeyCode::Char('e') | KeyCode::Char('E') => return self.begin_export(),
             KeyCode::Char('c') | KeyCode::Char('C') => {
                 if let Some(row) = self.visible_misp().get(self.sel) {
-                    return Action::Copy(super::api::field_or_missing(row, "value"));
+                    let key = if super::api::misp_row_is_event(row) {
+                        "id"
+                    } else {
+                        "value"
+                    };
+                    return Action::Copy(super::api::field_or_missing(row, key));
                 }
             }
             KeyCode::Char(ch) if self.field > 0 => {
@@ -1591,16 +1604,9 @@ impl App {
                 return self.type_into_misp(KeyEvent::from(KeyCode::Char(ch)));
             }
             other => {
-                if other == KeyCode::Enter {
-                    if let Some(row) = self.visible_misp().get(self.sel) {
-                        self.misp_detail = Some(row.clone());
-                        self.screen = Screen::MispDetail;
-                    }
-                } else {
-                    let n = self.visible_misp().len();
-                    if n > 0 {
-                        self.sel = move_sel(self.sel, n, self.page_rows, other);
-                    }
+                let n = self.visible_misp().len();
+                if n > 0 {
+                    self.sel = move_sel(self.sel, n, self.page_rows, other);
                 }
             }
         }
@@ -2166,6 +2172,24 @@ mod tests {
         assert!(!app.editing);
         assert_eq!(app.field, 1);
         assert!(!app.config_values[0].contains("placeholder-portal-key"));
+    }
+
+    #[test]
+    fn enter_opens_a_misp_event_row() {
+        let mut app = App::new(test_config());
+        app.screen = Screen::Misp;
+        app.misp_mode = 1;
+        app.misp_rows = vec![serde_json::json!({
+            "id": "15313",
+            "date": "2026-01-15",
+            "info": "example event"
+        })];
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+        assert_eq!(app.screen, Screen::MispDetail);
+        assert_eq!(
+            app.misp_detail.as_ref().and_then(|row| row.get("id")),
+            Some(&serde_json::json!("15313"))
+        );
     }
 
     #[test]

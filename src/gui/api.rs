@@ -473,6 +473,16 @@ pub fn misp_events_page(config: &Config, page: u32, limit: u32) -> Result<Value>
     misp_event_search(config, &search)
 }
 
+pub fn misp_row_is_event(row: &Value) -> bool {
+    let attribute = ["event_id", "type", "category", "value"]
+        .iter()
+        .any(|key| row.get(*key).is_some());
+    if attribute {
+        return false;
+    }
+    row.get("info").is_some() || (row.get("id").is_some() && row.get("date").is_some())
+}
+
 pub fn misp_event_rows(body: &Value) -> Vec<Value> {
     let items = if let Some(items) = body.as_array() {
         items.clone()

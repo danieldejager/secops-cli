@@ -811,23 +811,33 @@ fn do_export(app: &App, json: bool, include_cred: bool) -> Result<std::path::Pat
                     &json_bytes(&Value::Array(app.misp_rows.clone()))?,
                 )
             } else {
+                let events = app.misp_rows.iter().any(api::misp_row_is_event);
                 let table: Vec<Vec<String>> = app
                     .misp_rows
                     .iter()
                     .map(|row| {
-                        vec![
-                            api::field_or_missing(row, "event_id"),
-                            api::field_or_missing(row, "type"),
-                            api::field_or_missing(row, "category"),
-                            api::field_or_missing(row, "value"),
-                        ]
+                        if events {
+                            vec![
+                                api::field_or_missing(row, "id"),
+                                api::field_or_missing(row, "date"),
+                                api::field_or_missing(row, "info"),
+                            ]
+                        } else {
+                            vec![
+                                api::field_or_missing(row, "event_id"),
+                                api::field_or_missing(row, "type"),
+                                api::field_or_missing(row, "category"),
+                                api::field_or_missing(row, "value"),
+                            ]
+                        }
                     })
                     .collect();
-                write_export(
-                    "misp",
-                    "csv",
-                    csv_from_rows(&["event_id", "type", "category", "value"], &table).as_bytes(),
-                )
+                let headers: &[&str] = if events {
+                    &["id", "date", "info"]
+                } else {
+                    &["event_id", "type", "category", "value"]
+                };
+                write_export("misp", "csv", csv_from_rows(headers, &table).as_bytes())
             }
         }
         _ => Err(crate::error::Error::Invalid(

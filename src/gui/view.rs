@@ -214,7 +214,8 @@ fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Q", "Quit"),
         ],
         Screen::Misp => vec![
-            ("ENTER", "Read"),
+            ("ENTER", "Detail"),
+            ("R", "Read"),
             ("TAB", "Field"),
             ("E", "Export"),
             ("Q", "Quit"),
@@ -886,15 +887,24 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
         .visible_misp()
         .iter()
         .map(|row| {
-            format!(
-                "{}  {}  {}  {}  {}  {}",
-                crate::gui::api::field_or_missing(row, "event_id"),
-                crate::gui::api::field_or_missing(row, "type"),
-                crate::gui::api::field_or_missing(row, "category"),
-                crate::gui::api::field_or_missing(row, "value"),
-                crate::gui::api::field_or_missing(row, "tags"),
-                crate::gui::api::field_or_missing(row, "timestamp")
-            )
+            if crate::gui::api::misp_row_is_event(row) {
+                format!(
+                    "{}  {}  {}",
+                    crate::gui::api::field_or_missing(row, "id"),
+                    crate::gui::api::field_or_missing(row, "date"),
+                    crate::gui::api::field_or_missing(row, "info")
+                )
+            } else {
+                format!(
+                    "{}  {}  {}  {}  {}  {}",
+                    crate::gui::api::field_or_missing(row, "event_id"),
+                    crate::gui::api::field_or_missing(row, "type"),
+                    crate::gui::api::field_or_missing(row, "category"),
+                    crate::gui::api::field_or_missing(row, "value"),
+                    crate::gui::api::field_or_missing(row, "tags"),
+                    crate::gui::api::field_or_missing(row, "timestamp")
+                )
+            }
         })
         .collect();
     if rows.is_empty() && !app.misp_load.loaded && !app.misp_load.failed {
@@ -1724,6 +1734,51 @@ mod tests {
             assert!(action.contains("TAB Field"), "{action}");
             assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
         }
+    }
+
+    #[test]
+    fn misp_event_rows_show_id_date_and_info() {
+        for (w, h) in [(80, 24), (100, 30)] {
+            let mut app = app();
+            app.screen = Screen::Misp;
+            app.misp_mode = 1;
+            app.misp_load.loaded = true;
+            app.misp_rows = vec![
+                serde_json::json!({"id":"15313","date":"2026-01-15","info":"example event"}),
+                serde_json::json!({"id":"15314","date":"2026-01-16","info":"second event"}),
+            ];
+            let b = render_to(&mut app, w, h);
+            let text = all_text(&b);
+            assert!(text.contains("15313"), "{text}");
+            assert!(text.contains("2026-01-15"), "{text}");
+            assert!(text.contains("example event"), "{text}");
+            assert!(text.contains("15314"), "{text}");
+            assert!(text.contains("second event"), "{text}");
+            let event_row = (0..h)
+                .map(|y| row_text(&b, y))
+                .find(|row| row.contains("15313"))
+                .expect("event row");
+            assert!(
+                !event_row.contains("not provided"),
+                "event row used attribute fields: {event_row}"
+            );
+        }
+
+        let mut search = app();
+        search.screen = Screen::Misp;
+        search.misp_mode = 5;
+        search.misp_load.loaded = true;
+        search.misp_rows = crate::gui::api::misp_event_rows(&serde_json::json!({
+            "response": [
+                {"Event": {"id":"15313","date":"2026-01-15","info":"example event"}},
+                {"id":"15314","date":"2026-01-16","info":"second event"}
+            ]
+        }));
+        let b = render_to(&mut search, 80, 24);
+        let text = all_text(&b);
+        assert!(text.contains("15313"), "{text}");
+        assert!(text.contains("example event"), "{text}");
+        assert!(text.contains("second event"), "{text}");
     }
 
     #[test]
