@@ -354,7 +354,7 @@ pub struct PhishingSubmitArgs {
     #[arg(long = "primary-json")]
     pub primary_json: Option<String>,
 
-    /// JSON value for urls.related. The published guide shows an object and does not expand its fields
+    /// Optional JSON list for urls.related. A non-list value is rejected before the request
     #[arg(long = "related-json")]
     pub related_json: Option<String>,
 

@@ -50,6 +50,17 @@ impl PortalClient {
             .set("Accept", "application/json");
         send_json(request, body)
     }
+
+    /// Phishing takedown uses X-API-key. Other portal services keep API-Key.
+    pub fn post_json_phishing(&self, url: &str, body: &serde_json::Value) -> Result<HttpResponse> {
+        let request = agent()
+            .post(url)
+            .set("X-API-key", &self.api_key)
+            .set("User-Agent", USER_AGENT)
+            .set("Content-Type", "application/json")
+            .set("Accept", "application/json");
+        send_json(request, body)
+    }
 }
 
 pub struct MispClient {
@@ -145,7 +156,7 @@ fn current_cancel() -> Option<CancelSlot> {
 
 fn agent() -> ureq::Agent {
     // Do not follow redirects. A redirect to another host must never receive
-    // API-Key or Authorization.
+    // API-Key, X-API-key or Authorization.
     ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
         .redirects(0)

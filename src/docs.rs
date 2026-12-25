@@ -108,7 +108,7 @@ pub fn write_guides(dir: &Path) -> Result<PathBuf> {
 const KEY_STEPS: &str = "\
 Steps to generate a portal API key, as published:
 Account, API Key Management, Generate an API key.
-The malicious URL, MSIN, SIA and phishing APIs use the API-Key header.
+The malicious URL, MSIN and SIA APIs use the API-Key header. Phishing takedown uses the X-API-key header.
 This help does not include any real key, username or password.";
 
 const MALURL: &str = "\
@@ -230,11 +230,11 @@ responseRequired: boolean or null. Optional. Documented default is false.
 urls: required object.
 comment: string or null. Optional comment for the analyst team.
 
-The sample body shows urls.primary and urls.related as empty objects. Nested fields of urls.primary and urls.related are not documented.
+The sample body shows urls.primary and urls.related as empty objects. Nested fields of urls.primary are not documented. urls.primary may be an object. When urls.related is sent, it must be a list. related is optional.
 
 Documented responses: 202 Successful response which will return the ticket id created; 400 Bad Request; 401 Unauthorised; 500 Internal Server Error; 503 Service Unavailable.
 
-The 202 sample is {\"message\": \"Submission Accepted\", \"id\": \"RT1234\"}.
+A successful response is HTTP 202. The ticket is read from ticketId, and from id if ticketId is absent.
 
 There is no documented endpoint to list or check takedowns.
 
@@ -453,7 +453,7 @@ const PHISHING_HELP: &str = "\
 Phishing Takedown
 
 Form fields: classification (Phishing Email, Phishing Text, Malware, New Domain), responseRequired (default false), comment, urls.primary and urls.related.
-The guide shows urls.primary and urls.related as objects and does not expand their fields. Enter each as JSON. Nested field names are not invented.
+urls.primary may be an object. urls.related is optional. When RELATED is sent, it must be a JSON list. The default RELATED value is []. A non-list related value is rejected beside RELATED before any request. Nested field names are not invented.
 L loads a full payload from a JSON file. The path must be a regular file.
 Before sending, the exact JSON body is shown. Confirmation defaults to No.
 On 202, the returned ticket id and message are shown and recorded in the activity log.

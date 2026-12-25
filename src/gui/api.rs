@@ -382,7 +382,7 @@ impl PhishingDraft {
             response_required: false,
             comment: String::new(),
             primary_json: "{}".into(),
-            related_json: "{}".into(),
+            related_json: "[]".into(),
         }
     }
 
@@ -390,15 +390,17 @@ impl PhishingDraft {
         validate_classification(&self.classification)?;
         let primary: Value = serde_json::from_str(&self.primary_json)
             .map_err(|_| Error::Invalid("urls.primary must be valid JSON".into()))?;
-        let related: Value = serde_json::from_str(&self.related_json)
-            .map_err(|_| Error::Invalid("urls.related must be valid JSON".into()))?;
+        let mut urls = json!({ "primary": primary });
+        if !self.related_json.trim().is_empty() {
+            let related: Value = serde_json::from_str(&self.related_json)
+                .map_err(|_| Error::Invalid("urls.related must be valid JSON".into()))?;
+            crate::validate::validate_related(&related)?;
+            urls["related"] = related;
+        }
         let mut body = json!({
             "classification": self.classification,
             "responseRequired": self.response_required,
-            "urls": {
-                "primary": primary,
-                "related": related
-            }
+            "urls": urls
         });
         if !self.comment.is_empty() {
             body["comment"] = json!(self.comment);
@@ -417,10 +419,11 @@ pub fn parse_phishing_payload(raw: &str) -> Result<Value> {
     let urls = value
         .get("urls")
         .ok_or_else(|| Error::Invalid("payload urls object is required".into()))?;
-    if urls.get("primary").is_none() || urls.get("related").is_none() {
-        return Err(Error::Invalid(
-            "payload urls must include primary and related".into(),
-        ));
+    if urls.get("primary").is_none() {
+        return Err(Error::Invalid("payload urls must include primary".into()));
+    }
+    if let Some(related) = urls.get("related") {
+        crate::validate::validate_related(related)?;
     }
     Ok(value)
 }
@@ -428,7 +431,7 @@ pub fn parse_phishing_payload(raw: &str) -> Result<Value> {
 pub fn submit_phishing(config: &Config, body: &Value) -> Result<Value> {
     let base = gui_base(config.require_phishing_base()?)?;
     let url = join_url(&base, "submit");
-    let response = portal(config)?.post_json(&url, body)?;
+    let response = portal(config)?.post_json_phishing(&url, body)?;
     let response = expect_success(response, &[202])?;
     parse_json(&response)
 }
@@ -538,6 +541,15 @@ pub fn misp_event_search(config: &Config, search: &MispSearch) -> Result<Value> 
     let (client, base) = misp_client(config)?;
     let response = client.post_json(&join_url(&base, "events/restSearch"), &body)?;
     parse_json(&response)
+}
+
+pub fn phishing_ticket(value: &Value) -> String {
+    let ticket = field_or_missing(value, "ticketId");
+    if ticket != "not provided" {
+        ticket
+    } else {
+        field_or_missing(value, "id")
+    }
 }
 
 pub fn field_or_missing(value: &Value, key: &str) -> String {

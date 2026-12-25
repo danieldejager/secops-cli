@@ -21,7 +21,7 @@ fn submit(args: PhishingSubmitArgs, config: &Config, json_out: bool) -> Result<(
     let base = config.require_phishing_base()?;
     let url = join_url(base, "submit");
     let client = PortalClient::new(key);
-    let response = client.post_json(&url, &body)?;
+    let response = client.post_json_phishing(&url, &body)?;
     let response = expect_success(response, &[202])?;
     let parsed = parse_json(&response)?;
     if json_out {
@@ -31,7 +31,9 @@ fn submit(args: PhishingSubmitArgs, config: &Config, json_out: bool) -> Result<(
         if parsed.get("message").is_some() {
             println!("message: {}", field(&parsed, "message"));
         }
-        if parsed.get("id").is_some() {
+        if parsed.get("ticketId").is_some() {
+            println!("ticketId: {}", field(&parsed, "ticketId"));
+        } else if parsed.get("id").is_some() {
             println!("id: {}", field(&parsed, "id"));
         }
         Ok(())
@@ -51,20 +53,20 @@ fn build_body(args: &PhishingSubmitArgs) -> Result<Value> {
     }
 
     let classification = args.classification.as_deref().ok_or_else(|| {
-        Error::Invalid(
-            "provide --payload or --classification with --primary-json and --related-json".into(),
-        )
+        Error::Invalid("provide --payload or --classification with --primary-json".into())
     })?;
     validate_classification(classification)?;
     let primary = parse_json_flag(args.primary_json.as_deref(), "primary-json")?;
-    let related = parse_json_flag(args.related_json.as_deref(), "related-json")?;
 
+    let mut urls = json!({ "primary": primary });
+    if let Some(raw) = args.related_json.as_deref() {
+        let related = parse_json_flag(Some(raw), "related-json")?;
+        crate::validate::validate_related(&related)?;
+        urls["related"] = related;
+    }
     let mut body = json!({
         "classification": classification,
-        "urls": {
-            "primary": primary,
-            "related": related
-        }
+        "urls": urls
     });
     if args.response_required {
         body["responseRequired"] = json!(true);
@@ -94,10 +96,11 @@ fn validate_payload(value: &Value) -> Result<()> {
     let urls = value
         .get("urls")
         .ok_or_else(|| Error::Invalid("payload urls object is required".into()))?;
-    if urls.get("primary").is_none() || urls.get("related").is_none() {
-        return Err(Error::Invalid(
-            "payload urls must include primary and related".into(),
-        ));
+    if urls.get("primary").is_none() {
+        return Err(Error::Invalid("payload urls must include primary".into()));
+    }
+    if let Some(related) = urls.get("related") {
+        crate::validate::validate_related(related)?;
     }
     Ok(())
 }

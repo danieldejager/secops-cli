@@ -118,16 +118,24 @@ impl Canvas<'_> {
     }
 
     fn field(&mut self, y: u16, label: &str, value: &str) {
+        self.field_mark(y, label, value, false);
+    }
+
+    fn field_mark(&mut self, y: u16, label: &str, value: &str, selected: bool) {
         self.sides(y);
-        let x = put(self.buf, 2, y, &format!("{label:<12}: "), self.t.label, 14);
-        put(
-            self.buf,
-            x,
-            y,
-            value,
-            self.t.value,
-            self.w.saturating_sub(1 + x),
-        );
+        let style = if selected {
+            fill(self.buf, 1, y, self.w.saturating_sub(2), self.t.selected);
+            self.t.selected
+        } else {
+            self.t.value
+        };
+        let label_style = if selected {
+            self.t.selected
+        } else {
+            self.t.label
+        };
+        let x = put(self.buf, 2, y, &format!("{label:<12}: "), label_style, 14);
+        put(self.buf, x, y, value, style, self.w.saturating_sub(1 + x));
     }
 }
 
@@ -177,14 +185,15 @@ fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
         Screen::Dashboard => vec![("R", "Refresh"), ("Q", "Quit")],
         Screen::Malurl => vec![
             ("ENTER", "Load"),
+            ("TAB", "Field"),
             ("/", "Filter"),
             ("E", "Export"),
             ("C", "Copy"),
-            ("R", "Refresh"),
             ("Q", "Quit"),
         ],
         Screen::Msin => vec![
             ("S", "Search"),
+            ("TAB", "Field"),
             ("N/P", "Page"),
             ("ENTER", "Detail"),
             ("E", "Export"),
@@ -192,6 +201,7 @@ fn action_keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         Screen::Sia => vec![
             ("S", "List"),
+            ("TAB", "Field"),
             ("A/U", "Actioned"),
             ("B", "Bulk"),
             ("ENTER", "Detail"),
@@ -587,9 +597,9 @@ fn draw_malurl(c: &mut Canvas, h: u16, app: &App) {
         y = draw_banner(c, y, "The feed returned no URLs.", c.t.base);
     }
     let days = app.malurl_days.to_string();
-    c.field(y, "DAYS", &days);
+    c.field_mark(y, "DAYS", &days, app.field == 0);
     let mut extra = draw_field_error(c, y, app, "DAYS", &days);
-    c.field(y + 1 + extra, "FILE TYPE", &app.malurl_type);
+    c.field_mark(y + 1 + extra, "FILE TYPE", &app.malurl_type, app.field == 1);
     extra += draw_field_error(c, y + 1 + extra, app, "FILE TYPE", &app.malurl_type);
     c.field(
         y + 2 + extra,
@@ -649,13 +659,13 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
         y = draw_banner(c, y, "The search returned no MSINs.", c.t.base);
     }
     let severity = app.msin_query.severity.join(",");
-    c.field(y, "SEVERITY", &severity);
+    c.field_mark(y, "SEVERITY", &severity, app.field == 0);
     let mut extra = draw_field_error(c, y, app, "SEVERITY", &severity);
     let search = format!(
         "{} {}",
         app.msin_query.search_field, app.msin_query.search_string
     );
-    c.field(y + 1 + extra, "SEARCH", &search);
+    c.field_mark(y + 1 + extra, "SEARCH", &search, matches!(app.field, 2 | 3));
     extra += draw_field_error(c, y + 1 + extra, app, "SEARCH", &search);
     let filters = format!(
         "{}  age {}  {} {}  size {}",
@@ -665,13 +675,18 @@ fn draw_msin(c: &mut Canvas, h: u16, app: &App) {
         app.msin_query.order,
         app.msin_query.page_size
     );
-    c.field(y + 2 + extra, "FILTERS", &filters);
+    c.field_mark(
+        y + 2 + extra,
+        "FILTERS",
+        &filters,
+        matches!(app.field, 1 | 4 | 5 | 6 | 8),
+    );
     extra += draw_field_error(c, y + 2 + extra, app, "FILTERS", &filters);
     let page = format!(
         "{} of {}  total {}",
         app.msin_page, app.msin_total_pages, app.msin_total_count
     );
-    c.field(y + 3 + extra, "PAGE", &page);
+    c.field_mark(y + 3 + extra, "PAGE", &page, app.field == 7);
     extra += draw_field_error(c, y + 3 + extra, app, "PAGE", &page);
     draw_list(c, h, y + 4 + extra, &rows, app.sel, "MSINS");
 }
@@ -755,18 +770,18 @@ fn draw_sia(c: &mut Canvas, h: u16, app: &App) {
         Some(false) => "false",
         None => "any",
     };
-    c.field(y, "ISACTIONED", actioned);
+    c.field_mark(y, "ISACTIONED", actioned, app.field == 0);
     let dates = format!("{} {}", app.sia_query.start_date, app.sia_query.end_date);
-    c.field(y + 1, "DATES", &dates);
+    c.field_mark(y + 1, "DATES", &dates, matches!(app.field, 1 | 2));
     let mut extra = draw_field_error(c, y + 1, app, "DATES", &dates);
     let sort = if app.sia_query.sort.is_empty() {
         "(default)".to_string()
     } else {
         app.sia_query.sort.clone()
     };
-    c.field(y + 2 + extra, "SORT", &sort);
+    c.field_mark(y + 2 + extra, "SORT", &sort, app.field == 3);
     let page = format!("{}  size {}", app.sia_query.page, app.sia_query.page_size);
-    c.field(y + 3 + extra, "PAGE", &page);
+    c.field_mark(y + 3 + extra, "PAGE", &page, matches!(app.field, 4 | 5));
     extra += draw_field_error(c, y + 3 + extra, app, "PAGE", &page);
     draw_list(c, h, y + 4 + extra, &rows, app.sel, "ALERTS");
 }
@@ -807,9 +822,9 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
     if app.takedowns.is_empty() {
         y = draw_banner(c, y, "No local submissions.", c.t.base);
     }
-    c.field(y, "CLASS", &app.phishing.classification);
+    c.field_mark(y, "CLASS", &app.phishing.classification, app.field == 0);
     let mut extra = draw_field_error(c, y, app, "CLASS", &app.phishing.classification);
-    c.field(
+    c.field_mark(
         y + 1 + extra,
         "RESPONSE",
         if app.phishing.response_required {
@@ -817,13 +832,34 @@ fn draw_phishing(c: &mut Canvas, h: u16, app: &App) {
         } else {
             "false"
         },
+        app.field == 1,
     );
-    c.field(y + 2 + extra, "COMMENT", &app.phishing.comment);
-    c.field(y + 3 + extra, "PRIMARY", &app.phishing.primary_json);
+    c.field_mark(
+        y + 2 + extra,
+        "COMMENT",
+        &app.phishing.comment,
+        app.field == 2,
+    );
+    c.field_mark(
+        y + 3 + extra,
+        "PRIMARY",
+        &app.phishing.primary_json,
+        app.field == 3,
+    );
     extra += draw_field_error(c, y + 3 + extra, app, "PRIMARY", &app.phishing.primary_json);
-    c.field(y + 4 + extra, "RELATED", &app.phishing.related_json);
+    c.field_mark(
+        y + 4 + extra,
+        "RELATED",
+        &app.phishing.related_json,
+        app.field == 4,
+    );
     extra += draw_field_error(c, y + 4 + extra, app, "RELATED", &app.phishing.related_json);
-    c.field(y + 5 + extra, "PAYLOAD", &app.phishing_payload_path);
+    c.field_mark(
+        y + 5 + extra,
+        "PAYLOAD",
+        &app.phishing_payload_path,
+        app.field == 5,
+    );
     c.text(
         y + 6 + extra,
         "LOCAL SUBMISSIONS (not an AusCert status)",
@@ -881,20 +917,30 @@ fn draw_misp(c: &mut Canvas, h: u16, app: &App) {
         "attribute search",
         "event search",
     ];
-    c.field(
+    c.field_mark(
         y,
         "MODE",
         modes.get(app.misp_mode).copied().unwrap_or("version"),
+        app.field == 0,
     );
-    c.field(y + 1, "ID", &app.misp_id);
+    c.field_mark(y + 1, "ID", &app.misp_id, app.field == 1);
     let extra = draw_field_error(c, y + 1, app, "ID", &app.misp_id);
-    c.field(y + 2 + extra, "VALUE", &app.misp_search.value);
-    c.field(
+    c.field_mark(
+        y + 2 + extra,
+        "VALUE",
+        &app.misp_search.value,
+        app.field == 2,
+    );
+    c.field_mark(
         y + 3 + extra,
         "TYPE/CAT",
         &format!("{} {}", app.misp_search.type_name, app.misp_search.category),
+        matches!(app.field, 3 | 4),
     );
-    draw_list(c, h, y + 4 + extra, &rows, app.sel, "RESULTS");
+    c.field_mark(y + 4 + extra, "TAGS", &app.misp_search.tags, app.field == 5);
+    c.field_mark(y + 5 + extra, "LAST", &app.misp_search.last, app.field == 6);
+    c.field_mark(y + 6 + extra, "PAGE", &app.misp_search.page, app.field == 7);
+    draw_list(c, h, y + 7 + extra, &rows, app.sel, "RESULTS");
 }
 
 fn draw_json_detail(c: &mut Canvas, h: u16, title: &str, value: Option<&serde_json::Value>) {
@@ -1630,6 +1676,54 @@ mod tests {
             .expect("PAGE row");
         assert!(page.contains("1 of"), "{page}");
         assert!(!page.contains("page_size must"), "{page}");
+    }
+
+    #[test]
+    fn selected_field_is_highlighted() {
+        for screen in [
+            Screen::Malurl,
+            Screen::Msin,
+            Screen::Sia,
+            Screen::Phishing,
+            Screen::Misp,
+            Screen::Config,
+        ] {
+            let mut app = app();
+            app.screen = screen;
+            app.field = 0;
+            let b = render_to(&mut app, 80, 24);
+            let label = match screen {
+                Screen::Malurl => "DAYS",
+                Screen::Msin => "SEVERITY",
+                Screen::Sia => "ISACTIONED",
+                Screen::Phishing => "CLASS",
+                Screen::Misp => "MODE",
+                Screen::Config => "PORTAL KEY",
+                _ => "",
+            };
+            let y = (0..24)
+                .find(|row| row_text(&b, *row).contains(label))
+                .unwrap_or_else(|| panic!("missing {label} on {screen:?}"));
+            let cell = &b[(2, y)];
+            assert_eq!(
+                cell.bg,
+                ratatui::style::Color::Yellow,
+                "{screen:?} {label} row is not highlighted:\n{}",
+                all_text(&b)
+            );
+        }
+    }
+
+    #[test]
+    fn tab_is_listed_on_malurl_msin_and_sia() {
+        for screen in [Screen::Malurl, Screen::Msin, Screen::Sia] {
+            let mut app = app();
+            app.screen = screen;
+            let b = render_to(&mut app, 80, 24);
+            let action = row_text(&b, 20);
+            assert!(action.contains("TAB Field"), "{action}");
+            assert!(joined_words(&b).contains("F1 Help"), "{}", all_text(&b));
+        }
     }
 
     #[test]

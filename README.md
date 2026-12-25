@@ -48,7 +48,7 @@ Do not commit API keys or config files that contain keys.
 
 ### Portal API key
 
-The malicious URL, MSIN, SIA and phishing APIs use the `API-Key` header. Generate a key in the member portal under Account, API Key Management.
+The malicious URL, MSIN and SIA APIs use the `API-Key` header. Phishing takedown uses the `X-API-key` header. Generate a key in the member portal under Account, API Key Management.
 
 ```
 secops-cli configure portal-key
@@ -202,9 +202,9 @@ HTTP 204 is treated as success. HTTP 207 is reported as partial success, includi
 
 ### phishing submit
 
-`POST /submit`. This is a write. `classification` is `Phishing Email`, `Phishing Text`, `Malware` or `New Domain`. `urls` contains `primary` and `related`. `responseRequired` and `comment` are optional. A successful submission returns HTTP 202 and a ticket id.
+`POST /submit`. This is a write. `classification` is `Phishing Email`, `Phishing Text`, `Malware` or `New Domain`. `urls.primary` is required and may be an object. `urls.related` is optional and, when sent, must be a list. `responseRequired` and `comment` are optional. A successful submission returns HTTP 202 with `ticketId`. The request sends the portal key in `X-API-key`.
 
-The published guide shows `urls.primary` and `urls.related` as objects and does not expand their fields. Pass those values as JSON, or supply a full payload file that matches the documented body.
+Pass `primary` as JSON. Pass `related` as a JSON list, or omit it. A payload file may omit `related`. A non-list `related` value is rejected before the request.
 
 ```
 secops-cli phishing submit --payload takedown.example.json --yes
@@ -219,7 +219,7 @@ Example payload:
   "responseRequired": true,
   "urls": {
     "primary": {},
-    "related": {}
+    "related": []
   },
   "comment": "Example comment for the analyst team"
 }

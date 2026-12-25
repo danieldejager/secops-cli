@@ -550,6 +550,15 @@ impl App {
         Action::None
     }
 
+    fn finish_edit_for_tab(&mut self, code: KeyCode) -> bool {
+        if matches!(code, KeyCode::Tab | KeyCode::BackTab) {
+            self.editing = false;
+            true
+        } else {
+            false
+        }
+    }
+
     fn on_esc(&mut self) -> Action {
         if self.loading {
             self.request_id = self.request_id.wrapping_add(1);
@@ -908,12 +917,14 @@ impl App {
     }
 
     fn key_malurl(&mut self, k: KeyEvent) -> Action {
-        if self.editing {
+        if self.editing && !self.finish_edit_for_tab(k.code) {
             return self.edit_malurl(k);
         }
         match k.code {
             KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 2,
-            KeyCode::BackTab | KeyCode::Up => self.field = (self.field + 1) % 2,
+            KeyCode::BackTab | KeyCode::Up => {
+                self.field = if self.field == 0 { 1 } else { self.field - 1 };
+            }
             KeyCode::Left | KeyCode::Right | KeyCode::Enter
                 if self.field == 0 && k.code != KeyCode::Enter =>
             {
@@ -1010,12 +1021,12 @@ impl App {
     }
 
     fn key_msin(&mut self, k: KeyEvent) -> Action {
-        if self.editing {
+        if self.editing && !self.finish_edit_for_tab(k.code) {
             return self.type_into_msin(k);
         }
         match k.code {
-            KeyCode::Tab => self.field = (self.field + 1) % 9,
-            KeyCode::BackTab => self.field = if self.field == 0 { 8 } else { self.field - 1 },
+            KeyCode::Tab => self.field = step_msin_field(self.field, true),
+            KeyCode::BackTab => self.field = step_msin_field(self.field, false),
             KeyCode::Enter
                 if self.msin_rows.is_empty()
                     || self.field < 9 && self.sel == 0 && self.msin_rows.is_empty() =>
@@ -1185,13 +1196,18 @@ impl App {
 
     fn key_sia(&mut self, k: KeyEvent) -> Action {
         if self.sia_bulk_mode && self.editing {
-            edit_string(&mut self.sia_bulk_raw, k, &mut self.editing);
-            if !self.editing && k.code == KeyCode::Enter {
-                return self.preview_bulk_raw();
+            if matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
+                self.editing = false;
+                self.sia_bulk_mode = false;
+            } else {
+                edit_string(&mut self.sia_bulk_raw, k, &mut self.editing);
+                if !self.editing && k.code == KeyCode::Enter {
+                    return self.preview_bulk_raw();
+                }
+                return Action::None;
             }
-            return Action::None;
         }
-        if self.editing {
+        if self.editing && !self.finish_edit_for_tab(k.code) {
             return self.type_into_sia(k);
         }
         match k.code {
@@ -1415,7 +1431,7 @@ impl App {
     }
 
     fn key_phishing(&mut self, k: KeyEvent) -> Action {
-        if self.editing {
+        if self.editing && !self.finish_edit_for_tab(k.code) {
             return self.type_into_phishing(k);
         }
         match k.code {
@@ -1544,11 +1560,12 @@ impl App {
     }
 
     fn key_misp(&mut self, k: KeyEvent) -> Action {
-        if self.editing {
+        if self.editing && !self.finish_edit_for_tab(k.code) {
             return self.type_into_misp(k);
         }
         match k.code {
             KeyCode::Tab => self.field = (self.field + 1) % 8,
+            KeyCode::BackTab => self.field = if self.field == 0 { 7 } else { self.field - 1 },
             KeyCode::Left | KeyCode::Right if self.field == 0 => {
                 self.misp_mode = if k.code == KeyCode::Left {
                     if self.misp_mode == 0 {
@@ -1659,11 +1676,18 @@ impl App {
 
     fn key_config(&mut self, k: KeyEvent) -> Action {
         if self.editing {
-            return self.type_into_config(k);
+            if matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
+                self.editing = false;
+                crate::sanitize::clear_secret(&mut self.config_values[self.field]);
+                self.refresh_config_labels();
+            } else {
+                return self.type_into_config(k);
+            }
         }
         match k.code {
-            KeyCode::Up | KeyCode::Down | KeyCode::Tab => {
-                self.field = move_sel(self.field, 7, self.page_rows, k.code);
+            KeyCode::Tab | KeyCode::Down => self.field = (self.field + 1) % 8,
+            KeyCode::BackTab | KeyCode::Up => {
+                self.field = if self.field == 0 { 7 } else { self.field - 1 };
             }
             KeyCode::Enter => {
                 if self.field == 7 {
@@ -1807,6 +1831,20 @@ pub fn config_field_name(field: usize) -> &'static str {
         6 => "msin_base_url",
         _ => "path",
     }
+}
+
+fn step_msin_field(field: usize, forward: bool) -> usize {
+    // Visual order: SEVERITY, SEARCH, FILTERS, PAGE.
+    const ORDER: [usize; 9] = [0, 2, 3, 1, 4, 5, 6, 8, 7];
+    let index = ORDER.iter().position(|item| *item == field).unwrap_or(0);
+    let next = if forward {
+        (index + 1) % ORDER.len()
+    } else if index == 0 {
+        ORDER.len() - 1
+    } else {
+        index - 1
+    };
+    ORDER[next]
 }
 
 pub fn move_sel(sel: usize, n: usize, page: usize, code: KeyCode) -> usize {
@@ -2053,6 +2091,69 @@ mod tests {
         assert!(!app.loading);
         assert_eq!(app.screen, Screen::Msin);
         assert_ne!(app.on_key(key(KeyCode::Esc)), Action::Quit);
+    }
+
+    #[test]
+    fn tab_and_shift_tab_move_fields_including_while_editing() {
+        let mut app = App::new(test_config());
+
+        app.screen = Screen::Malurl;
+        app.field = 0;
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 1);
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.field, 0);
+
+        app.screen = Screen::Msin;
+        app.field = 0;
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 2, "SEVERITY then SEARCH");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 3);
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 1, "SEARCH then FILTERS");
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.field, 3);
+
+        app.screen = Screen::Sia;
+        app.field = 0;
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 1);
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.field, 0);
+
+        app.screen = Screen::Phishing;
+        app.field = 2;
+        app.editing = true;
+        app.phishing.comment = "keep".into();
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert!(!app.editing);
+        assert_eq!(app.field, 3);
+        assert_eq!(app.phishing.comment, "keep");
+        app.editing = true;
+        app.on_key(key(KeyCode::BackTab));
+        assert!(!app.editing);
+        assert_eq!(app.field, 2);
+
+        app.screen = Screen::Misp;
+        app.field = 0;
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.field, 7);
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 0);
+
+        app.screen = Screen::Config;
+        app.field = 0;
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.field, 1);
+        app.on_key(key(KeyCode::BackTab));
+        assert_eq!(app.field, 0);
+        app.editing = true;
+        app.config_values[0] = "placeholder-portal-key".into();
+        app.on_key(key(KeyCode::Tab));
+        assert!(!app.editing);
+        assert_eq!(app.field, 1);
+        assert!(!app.config_values[0].contains("placeholder-portal-key"));
     }
 
     #[test]

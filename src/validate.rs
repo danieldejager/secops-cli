@@ -219,6 +219,14 @@ pub fn same_host(a: &str, b: &str) -> bool {
     }
 }
 
+pub fn validate_related(value: &serde_json::Value) -> Result<()> {
+    if value.is_array() || value.is_null() {
+        Ok(())
+    } else {
+        Err(Error::Invalid("urls.related must be a list".into()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

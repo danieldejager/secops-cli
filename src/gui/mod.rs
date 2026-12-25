@@ -296,7 +296,7 @@ fn run_write(
             let value = submit_phishing(config, body).map_err(map)?;
             Ok(WriteOutcome::Phishing {
                 message: api::field_or_missing(&value, "message"),
-                ticket: api::field_or_missing(&value, "id"),
+                ticket: api::phishing_ticket(&value),
             })
         }
     }

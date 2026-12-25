@@ -120,15 +120,44 @@ fn phishing_submit_posts_only_after_explicit_call() {
     let server = MockServer::start(|req| {
         assert_eq!(req.method, "POST");
         assert_eq!(req.path, "/submit");
-        MockResponse::json(202, r#"{"message":"Submission Accepted","id":"RT1234"}"#)
+        assert_eq!(req.header("x-api-key"), Some("placeholder-portal-key"));
+        assert!(req.header("api-key").is_none());
+        MockResponse::json(
+            202,
+            r#"{"message":"Submission Accepted","ticketId":"2217547"}"#,
+        )
     });
     let config = config_for(&server.base_url);
     let body = serde_json::json!({
         "classification": "Phishing Email",
-        "urls": {"primary": {}, "related": {}}
+        "urls": {"primary": {"url": "https://phish.example.test/login"}, "related": []}
     });
     let value = submit_phishing(&config, &body).unwrap();
-    assert_eq!(value["id"], "RT1234");
+    assert_eq!(secops_cli::gui::api::phishing_ticket(&value), "2217547");
+}
+
+#[test]
+fn phishing_related_object_is_rejected_before_request() {
+    let draft = secops_cli::gui::api::PhishingDraft {
+        classification: "Phishing Email".into(),
+        response_required: false,
+        comment: String::new(),
+        primary_json: r#"{"url":"https://phish.example.test/login"}"#.into(),
+        related_json: "{}".into(),
+    };
+    let err = draft.to_body().unwrap_err().to_string();
+    assert!(err.contains("urls.related must be a list"), "{err}");
+
+    let omitted = secops_cli::gui::api::PhishingDraft {
+        classification: "Phishing Email".into(),
+        response_required: false,
+        comment: String::new(),
+        primary_json: r#"{"url":"https://phish.example.test/login"}"#.into(),
+        related_json: String::new(),
+    };
+    let body = omitted.to_body().unwrap();
+    assert!(body["urls"].get("related").is_none());
+    assert!(body["urls"]["primary"].is_object());
 }
 
 #[test]
@@ -225,7 +254,7 @@ fn parameter_validation_covers_each_service() {
         response_required: false,
         comment: String::new(),
         primary_json: "{}".into(),
-        related_json: "{}".into(),
+        related_json: "[]".into(),
     }
     .to_body()
     .is_err());

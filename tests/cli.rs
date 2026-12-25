@@ -262,7 +262,7 @@ fn writes_refuse_noninteractive_without_yes() {
     let payload = harness.config_path.parent().unwrap().join("takedown.json");
     fs::write(
         &payload,
-        r#"{"classification":"Phishing Email","responseRequired":true,"urls":{"primary":{},"related":{}},"comment":"Example comment"}"#,
+        r#"{"classification":"Phishing Email","responseRequired":true,"urls":{"primary":{},"related":[]},"comment":"Example comment"}"#,
     )
     .unwrap();
     let output = harness.run(
@@ -299,16 +299,20 @@ fn phishing_submit_with_yes_posts_submit() {
     let server = MockServer::start(|req| {
         assert_eq!(req.method, "POST");
         assert_eq!(req.path, "/submit");
-        assert_eq!(req.header("api-key"), Some("placeholder-portal-key"));
+        assert_eq!(req.header("x-api-key"), Some("placeholder-portal-key"));
+        assert!(req.header("api-key").is_none());
         assert!(req.body.contains("Phishing Email"));
         assert!(req.body.contains("primary"));
-        MockResponse::json(202, r#"{"message":"Submission Accepted","id":"RT1234"}"#)
+        MockResponse::json(
+            202,
+            r#"{"message":"Submission Accepted","ticketId":"2217547"}"#,
+        )
     });
     let harness = Harness::new();
     let payload = harness.config_path.parent().unwrap().join("takedown.json");
     fs::write(
         &payload,
-        r#"{"classification":"Phishing Email","urls":{"primary":{},"related":{}},"comment":"Example comment for analysts"}"#,
+        r#"{"classification":"Phishing Email","urls":{"primary":{"url":"https://phish.example.test/login"},"related":[]},"comment":"Example comment for analysts"}"#,
     )
     .unwrap();
     let output = harness.run(
@@ -325,7 +329,54 @@ fn phishing_submit_with_yes_posts_submit() {
         ],
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(stdout(&output).contains("RT1234"));
+    assert!(stdout(&output).contains("ticketId: 2217547"));
+    assert!(!stdout(&output).contains("placeholder-portal-key"));
+}
+
+#[test]
+fn phishing_related_must_be_a_list_and_may_be_omitted() {
+    let server = MockServer::start(|req| {
+        assert_eq!(req.header("x-api-key"), Some("placeholder-portal-key"));
+        assert!(!req.body.contains("\"related\":{"));
+        MockResponse::json(202, r#"{"message":"Submission Accepted","id":"RT1234"}"#)
+    });
+    let harness = Harness::new();
+    let env = [
+        ("SECOPS_PORTAL_API_KEY", "placeholder-portal-key"),
+        ("SECOPS_PHISHING_BASE_URL", server.base_url.as_str()),
+    ];
+    let output = harness.run(
+        &[
+            "phishing",
+            "submit",
+            "--classification",
+            "Phishing Email",
+            "--primary-json",
+            r#"{"url":"https://phish.example.test/login"}"#,
+            "--related-json",
+            "{}",
+            "--yes",
+        ],
+        &env,
+    );
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("urls.related must be a list"));
+    assert!(server.requests().is_empty());
+
+    let output = harness.run(
+        &[
+            "phishing",
+            "submit",
+            "--classification",
+            "Phishing Email",
+            "--primary-json",
+            r#"{"url":"https://phish.example.test/login"}"#,
+            "--yes",
+        ],
+        &env,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("id: RT1234"));
 }
 
 #[test]
